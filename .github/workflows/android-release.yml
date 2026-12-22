@@ -26,10 +26,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
@@ -96,13 +96,13 @@ jobs:
             echo "::error::Secret ANDROID_KEYSTORE_BASE64 is not set!"
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
-          cat <<EOF > android/keystore.properties
-          RELEASE_STORE_FILE=release.keystore
-          RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD
-          RELEASE_KEY_ALIAS=$KEY_ALIAS
-          RELEASE_KEY_PASSWORD=$KEY_PASSWORD
-          EOF
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
+          {
+            printf 'RELEASE_STORE_FILE=release.keystore\n'
+            printf 'RELEASE_STORE_PASSWORD=%s\n' "$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            printf 'RELEASE_KEY_ALIAS=%s\n' "$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')"
+            printf 'RELEASE_KEY_PASSWORD=%s\n' "$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          } > android/keystore.properties
 
       - name: Assemble Signed Release APK
         run: |
