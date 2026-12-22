@@ -56,9 +56,15 @@ jobs:
           if [ -x "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
             COMPILE_SDK=$(grep -E "compileSdkVersion" android/variables.gradle | tr -dc '0-9')
-            if [ -n "$COMPILE_SDK" ] && [ ! -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}" ]; then
-              echo "Installing platforms;android-${COMPILE_SDK} and build-tools..."
-              "$SDKMGR" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" || "$SDKMGR" "platforms;android-${COMPILE_SDK}"
+            if [ -n "$COMPILE_SDK" ] && ! ls -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}"* >/dev/null 2>&1; then
+              PKG=$("$SDKMGR" --list 2>/dev/null | grep -oE "platforms;android-${COMPILE_SDK}(\.[0-9]+)?" | sort -V | tail -n 1 || true)
+              if [ -n "$PKG" ]; then
+                echo "Installing $PKG..."
+                "$SDKMGR" "$PKG" || true
+              else
+                echo "No exact platforms;android-${COMPILE_SDK} package found via sdkmanager; available platforms:"
+                "$SDKMGR" --list 2>/dev/null | grep -E "platforms;android-3" | head -n 20 || true
+              fi
             fi
           fi
           ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
