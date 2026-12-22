@@ -1,0 +1,21 @@
+node_modules/
+.wrangler/
+.DS_Store
+Thumbs.db
+
+# Android signing secrets & local build outputs
+*.keystore
+*.jks
+keystore.properties
+android/keystore.properties
+android/app/release.keystore
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/capacitor-cordova-android-plugins/build/
+*.apk
+*.aab
+*.idsig
+cert_info.txt
+keystore-secrets/

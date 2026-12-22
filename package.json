@@ -1,0 +1,24 @@
+{
+  "name": "daily-pushups",
+  "version": "1.0.0",
+  "private": true,
+  "description": "+1 — 365 Push-Up Challenge (web + native Android APK)",
+  "scripts": {
+    "build": "node -e \"console.log('Static webDir ready: public')\"",
+    "release:android": "node scripts/release-android.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/browser": "^9.0.3",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/network": "^9.0.3",
+    "@capacitor/preferences": "^9.0.3",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.3"
+  }
+}
