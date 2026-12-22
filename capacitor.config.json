@@ -7,20 +7,20 @@
     "cleartext": false
   },
   "android": {
-    "backgroundColor": "#F5F2EC"
+    "backgroundColor": "#0B0B0C"
   },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 1500,
       "launchAutoHide": false,
-      "backgroundColor": "#F5F2EC",
+      "backgroundColor": "#0B0B0C",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false
     },
     "StatusBar": {
-      "style": "LIGHT",
-      "backgroundColor": "#F5F2EC"
+      "style": "DARK",
+      "backgroundColor": "#0B0B0C"
     },
     "Keyboard": {
       "resize": "body",

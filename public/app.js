@@ -537,12 +537,12 @@
     // Gradients
     const defs = svgEl('defs');
     const gFuture = svgEl('linearGradient', { id: 'areaFutureGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
-    gFuture.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#141413', 'stop-opacity': '0.075' }));
-    gFuture.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#141413', 'stop-opacity': '0.005' }));
+    gFuture.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.08' }));
+    gFuture.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.005' }));
 
     const gDone = svgEl('linearGradient', { id: 'areaDoneGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
-    gDone.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#0B6E4F', 'stop-opacity': '0.2' }));
-    gDone.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#0B6E4F', 'stop-opacity': '0.01' }));
+    gDone.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#EF233C', 'stop-opacity': '0.3' }));
+    gDone.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#EF233C', 'stop-opacity': '0.02' }));
 
     defs.appendChild(gFuture);
     defs.appendChild(gDone);

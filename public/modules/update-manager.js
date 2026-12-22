@@ -170,38 +170,39 @@ export class UpdateManager {
 
     overlay.innerHTML = `
       <div style="
-        background: #FFFFFF;
-        color: #141413;
+        background: #131315;
+        color: #FFFFFF;
         width: 100%;
         max-width: 380px;
-        border-radius: 20px;
-        border: 1px solid rgba(20, 20, 19, 0.1);
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-top: 2px solid #EF233C;
         padding: 22px;
-        box-shadow: 0 24px 48px -12px rgba(20, 20, 19, 0.28);
+        box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.72);
         display: flex;
         flex-direction: column;
         gap: 14px;
       ">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
           <h3 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em;">Update ready</h3>
-          <span style="font-size:11.5px;font-weight:600;background:#FCF0E9;color:#C2410C;padding:3px 9px;border-radius:999px;font-variant-numeric:tabular-nums;">
+          <span style="font-size:11.5px;font-weight:700;background:rgba(239,35,60,0.16);color:#FF4D5E;padding:3px 9px;border-radius:6px;font-variant-numeric:tabular-nums;">
             v${manifest.versionName}${sizeMb ? ` · ${sizeMb}` : ''}
           </span>
         </div>
-        <p style="margin:0;font-size:13.5px;line-height:1.45;color:#4A4741;">${safeNotes}</p>
+        <p style="margin:0;font-size:13.5px;line-height:1.45;color:#C4C4CC;">${safeNotes}</p>
         <div id="upd-prog" style="display:none;flex-direction:column;gap:6px;">
-          <div style="width:100%;height:6px;background:#EFECE5;border-radius:999px;overflow:hidden;">
-            <div id="upd-bar" style="width:0%;height:100%;background:#0B6E4F;transition:width 140ms ease-out;"></div>
+          <div style="width:100%;height:6px;background:#1D1D21;border-radius:3px;overflow:hidden;">
+            <div id="upd-bar" style="width:0%;height:100%;background:#EF233C;transition:width 140ms ease-out;"></div>
           </div>
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#66625B;font-variant-numeric:tabular-nums;">
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#92929C;font-variant-numeric:tabular-nums;">
             <span id="upd-label">Downloading…</span>
             <span id="upd-pct">0%</span>
           </div>
         </div>
-        <div id="upd-err" style="display:none;font-size:12.5px;color:#B45309;line-height:1.35;"></div>
+        <div id="upd-err" style="display:none;font-size:12.5px;color:#FF4D5E;line-height:1.35;"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px;">
-          ${!isMandatory ? `<button type="button" id="upd-later" style="height:42px;padding:0 16px;border-radius:11px;border:1px solid rgba(20,20,19,0.14);background:#F5F2EC;color:#4A4741;font-size:14px;font-weight:600;cursor:pointer;">Later</button>` : ''}
-          <button type="button" id="upd-now" style="height:42px;padding:0 18px;border-radius:11px;border:0;background:#C2410C;color:#FFFFFF;font-size:14px;font-weight:600;cursor:pointer;">Update now</button>
+          ${!isMandatory ? `<button type="button" id="upd-later" style="height:42px;padding:0 16px;border-radius:9px;border:1px solid rgba(255,255,255,0.16);background:#1D1D21;color:#C4C4CC;font-size:14px;font-weight:600;cursor:pointer;">Later</button>` : ''}
+          <button type="button" id="upd-now" style="height:42px;padding:0 18px;border-radius:9px;border:0;background:#DC1C28;color:#FFFFFF;font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;cursor:pointer;">Update now</button>
         </div>
       </div>
     `;

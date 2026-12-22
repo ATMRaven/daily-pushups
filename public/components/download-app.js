@@ -99,27 +99,29 @@ class DownloadAppElement extends HTMLElement {
         gap: 6px;
         height: 28px;
         padding: 0 10px;
-        border-radius: 999px;
-        border: 1px solid rgba(20, 20, 19, 0.12);
-        background: rgba(255, 255, 255, 0.85);
-        color: #141413;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #131315;
+        color: #FFFFFF;
         font-size: 11px;
         font-weight: 600;
         text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
         cursor: pointer;
         font-variant-numeric: tabular-nums;
         transition: background-color 160ms ease, border-color 160ms ease;
       }
       .pill:hover {
-        background: #FFFFFF;
-        border-color: rgba(20, 20, 19, 0.22);
+        background: #1D1D21;
+        border-color: rgba(239, 35, 60, 0.55);
       }
       .pill:focus-visible {
-        outline: 2px solid #C2410C;
+        outline: 2px solid #EF233C;
         outline-offset: 2px;
       }
       .meta {
-        color: #66625B;
+        color: #92929C;
         font-weight: 500;
       }
       .wrap {
@@ -134,27 +136,28 @@ class DownloadAppElement extends HTMLElement {
         justify-content: center;
         width: 28px;
         height: 28px;
-        border-radius: 999px;
-        border: 1px solid rgba(20, 20, 19, 0.12);
-        background: rgba(255, 255, 255, 0.85);
-        color: #4A4741;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #131315;
+        color: #C4C4CC;
         cursor: pointer;
         padding: 0;
       }
       .qr-btn:hover {
-        background: #FFFFFF;
-        border-color: rgba(20, 20, 19, 0.22);
+        background: #1D1D21;
+        border-color: rgba(239, 35, 60, 0.55);
+        color: #FFFFFF;
       }
       .qr-pop {
         display: none;
         position: absolute;
         bottom: calc(100% + 10px);
         right: 0;
-        background: #FFFFFF;
-        border: 1px solid rgba(20, 20, 19, 0.12);
-        border-radius: 14px;
+        background: #131315;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 12px;
         padding: 12px;
-        box-shadow: 0 16px 36px -12px rgba(20, 20, 19, 0.22);
+        box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.8);
         text-align: center;
         z-index: 50;
       }
@@ -167,17 +170,19 @@ class DownloadAppElement extends HTMLElement {
         height: 132px;
         display: block;
         border-radius: 6px;
+        background: #FFFFFF;
+        padding: 4px;
       }
       .qr-note {
-        margin-top: 6px;
+        margin-top: 7px;
         font-size: 10.5px;
-        font-weight: 500;
-        color: #66625B;
+        font-weight: 600;
+        color: #C4C4CC;
         white-space: nowrap;
       }
       .ios-note {
         font-size: 11px;
-        color: #66625B;
+        color: #92929C;
       }
     `;
 

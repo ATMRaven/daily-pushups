@@ -42,10 +42,10 @@ window.plusOneHaptic = (kind) => {
 if (native) {
   document.documentElement.classList.add('is-native-app');
 
-  // Status bar matching bone-paper light theme (#F5F2EC)
+  // Status bar matching sporty black theme (#0B0B0C)
   if (plugins.StatusBar) {
-    plugins.StatusBar.setStyle({ style: 'LIGHT' }).catch(() => {});
-    plugins.StatusBar.setBackgroundColor({ color: '#F5F2EC' }).catch(() => {});
+    plugins.StatusBar.setStyle({ style: 'DARK' }).catch(() => {});
+    plugins.StatusBar.setBackgroundColor({ color: '#0B0B0C' }).catch(() => {});
   }
 
   // Hide splash cleanly once DOM & fonts settle
@@ -108,8 +108,8 @@ if (native) {
             top: calc(10px + env(safe-area-inset-top, 0px));
             left: 50%;
             transform: translateX(-50%);
-            background: #141413;
-            color: #F5F2EC;
+            background: #FFFFFF;
+            color: #0B0B0C;
             font-size: 11px;
             font-weight: 600;
             padding: 5px 12px;

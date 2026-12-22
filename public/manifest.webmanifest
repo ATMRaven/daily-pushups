@@ -3,8 +3,8 @@
   "short_name": "+1 Push-Ups",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F5F2EC",
-  "theme_color": "#F5F2EC",
+  "background_color": "#0B0B0C",
+  "theme_color": "#0B0B0C",
   "icons": [
     {
       "src": "/favicon.svg",
