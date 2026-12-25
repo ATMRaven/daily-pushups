@@ -1,6 +1,6 @@
 {
   "name": "daily-pushups",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "+1 — 365 Push-Up Challenge (web + native Android APK)",
   "scripts": {
