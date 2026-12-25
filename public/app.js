@@ -1,915 +1,829 @@
-(() => {
-  'use strict';
+import { AVATAR_LIST, renderAvatarSvg } from './modules/avatars.js';
+import {
+  apiFetch, getToken, setToken, enqueueAndSyncRep, flushRepQueue,
+  getQueuedRepsForDay, getClientTimezone, algiersNowInfo, START_UTC, DAY_MS, TOTAL_DAYS,
+} from './modules/api.js';
+import { CameraModal } from './modules/camera-modal.js';
+import { OnboardingFlow } from './modules/onboarding.js';
+import { ensureServiceWorker, enableNotifications, syncLocalReminders, showInAppNotification } from './modules/notifications.js';
+import { backNavigation } from './modules/back-navigation.js';
 
-  // Challenge definition: Day 4 falls on December 22, 2026 => Day 1 = December 19, 2026.
-  const START_YEAR = 2026;
-  const START_MONTH = 11; // 0-indexed: 11 = December
-  const START_DAY = 19;
-  const TOTAL_DAYS = 365;
-  const YEAR_GOAL = (TOTAL_DAYS * (TOTAL_DAYS + 1)) / 2; // 66,795
-  const START_UTC = Date.UTC(START_YEAR, START_MONTH, START_DAY);
-  const DAY_MS = 86_400_000;
-  const STORAGE_KEY = 'plusone_pushups_v1';
-  const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // 603.185789...
+const YEAR_GOAL = (TOTAL_DAYS * (TOTAL_DAYS + 1)) / 2; // 66,795
+const RING_CIRCUMFERENCE = 2 * Math.PI * 96;
+const MILESTONES = [
+  { day: 100, label: '100/day' },
+  { day: 141, label: '10k total' },
+  { day: 200, label: '200/day' },
+  { day: 258, label: '33k · ½' },
+  { day: 300, label: '300/day' },
+  { day: 365, label: '66,795' },
+];
 
-  const MILESTONES = [
-    { day: 100, label: '100/day' },
-    { day: 141, label: '10k total' },
-    { day: 200, label: '200/day' },
-    { day: 258, label: '33k · ½' },
-    { day: 300, label: '300/day' },
-    { day: 365, label: '66,795' },
-  ];
+const fmtInt = new Intl.NumberFormat('en-US');
+const fmtDateShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const fmtDateFull = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const fmtMonth = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });
 
-  // Formatting helpers
-  const fmtInt = new Intl.NumberFormat('en-US');
-  const fmtDateShort = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-  const fmtDateFull = new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-  const fmtDateTiny = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-  const fmtMonth = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    timeZone: 'UTC',
-  });
+const cumulative = (d) => (d <= 0 ? 0 : (d * (d + 1)) / 2);
+const dateForDay = (d) => new Date(START_UTC + (d - 1) * DAY_MS);
+const pad2 = (n) => String(n).padStart(2, '0');
+const padDay = (n) => (n < 100 ? String(n).padStart(2, '0') : String(n));
 
-  function localDayUTC(date = new Date()) {
-    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  }
+const el = {
+  todayDateLabel: document.getElementById('todayDateLabel'),
+  midnightCountdown: document.getElementById('midnightCountdown'),
+  soundToggle: document.getElementById('soundToggle'),
+  soundIconOn: document.getElementById('soundIconOn'),
+  soundIconOff: document.getElementById('soundIconOff'),
+  profileBtn: document.getElementById('profileBtn'),
+  heroCard: document.getElementById('heroCard'),
+  dayLabel: document.getElementById('dayLabel'),
+  streakValue: document.getElementById('streakValue'),
+  dialProgress: document.getElementById('dialProgress'),
+  dialPulse: document.getElementById('dialPulse'),
+  heroKicker: document.getElementById('heroKicker'),
+  todayTarget: document.getElementById('todayTarget'),
+  todayUnit: document.getElementById('todayUnit'),
+  openCamBtn: document.getElementById('openCamBtn'),
+  openCamLabel: document.getElementById('openCamLabel'),
+  completeBtn: document.getElementById('completeBtn'),
+  completeLabel: document.getElementById('completeLabel'),
+  tomorrowPreview: document.getElementById('tomorrowPreview'),
+  afterTodayHint: document.getElementById('afterTodayHint'),
+  pastRangeLabel: document.getElementById('pastRangeLabel'),
+  pastTotal: document.getElementById('pastTotal'),
+  pastBarFill: document.getElementById('pastBarFill'),
+  pastFormulaLabel: document.getElementById('pastFormulaLabel'),
+  pastAvgLabel: document.getElementById('pastAvgLabel'),
+  totalCard: document.getElementById('totalCard'),
+  totalDelta: document.getElementById('totalDelta'),
+  grandTotal: document.getElementById('grandTotal'),
+  totalBarFill: document.getElementById('totalBarFill'),
+  yearPctLabel: document.getElementById('yearPctLabel'),
+  dayPctValue: document.getElementById('dayPctValue'),
+  daysLeftValue: document.getElementById('daysLeftValue'),
+  squadTitle: document.getElementById('squadTitle'),
+  squadSummary: document.getElementById('squadSummary'),
+  squadCodeBtn: document.getElementById('squadCodeBtn'),
+  squadCodeText: document.getElementById('squadCodeText'),
+  squadManageBtn: document.getElementById('squadManageBtn'),
+  squadTabs: document.getElementById('squadTabs'),
+  squadList: document.getElementById('squadList'),
+  matrixSummary: document.getElementById('matrixSummary'),
+  matrixScroll: document.getElementById('matrixScroll'),
+  monthRow: document.getElementById('monthRow'),
+  matrixGrid: document.getElementById('matrixGrid'),
+  inspDay: document.getElementById('inspDay'),
+  inspDate: document.getElementById('inspDate'),
+  inspReps: document.getElementById('inspReps'),
+  inspCum: document.getElementById('inspCum'),
+  inspStatus: document.getElementById('inspStatus'),
+  curveSvg: document.getElementById('curveSvg'),
+  curveDayLabel: document.getElementById('curveDayLabel'),
+  curveValueLabel: document.getElementById('curveValueLabel'),
+  milestoneRow: document.getElementById('milestoneRow'),
+  sheetOverlay: document.getElementById('sheetOverlay'),
+  sheetBackdrop: document.getElementById('sheetBackdrop'),
+  sheetCard: document.getElementById('sheetCard'),
+  toast: document.getElementById('toast'),
+};
 
-  function dateForDay(dayNum) {
-    return new Date(START_UTC + (dayNum - 1) * DAY_MS);
-  }
+let muted = false;
+try { muted = localStorage.getItem('plusone_muted_v2') === '1'; } catch {}
 
-  function rawTodayDayNumber(now = new Date()) {
-    return Math.floor((localDayUTC(now) - START_UTC) / DAY_MS) + 1;
-  }
+let appData = {
+  user: null,
+  today: { ...algiersNowInfo(), dayNum: algiersNowInfo().todayDay, repsSaved: 0, targetReps: algiersNowInfo().todayDay, completed: false },
+  streak: 0,
+  dailyLogs: [],
+  reminders: { enabled: true, times: ['10:00', '19:00'] },
+  groups: [],
+  vapidPublicKey: null,
+};
 
-  function activeDayNumber(now = new Date()) {
-    const raw = rawTodayDayNumber(now);
-    return Math.max(1, Math.min(TOTAL_DAYS, raw));
-  }
+let todayDay = algiersNowInfo().todayDay;
+let serverOffsetMs = 0;
+let activeGroupIdx = 0;
+let selectedDay = todayDay;
+let toastTimer = null;
+let audioCtx = null;
+let unregisterSheetBack = null;
+const matrixCells = new Map();
 
-  function cumulative(dayNum) {
-    if (dayNum <= 0) return 0;
-    return (dayNum * (dayNum + 1)) / 2;
-  }
+function showToast(msg) {
+  el.toast.textContent = msg;
+  el.toast.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove('is-visible'), 2200);
+}
 
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
-
-  function padDay(n) {
-    return n < 100 ? String(n).padStart(2, '0') : String(n);
-  }
-
-  // Persistence (safe fallback if storage disabled)
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { doneTodayMap: {}, skippedDays: {}, muted: false };
-      const parsed = JSON.parse(raw);
-      return {
-        doneTodayMap: parsed && typeof parsed.doneTodayMap === 'object' && parsed.doneTodayMap ? parsed.doneTodayMap : {},
-        skippedDays: parsed && typeof parsed.skippedDays === 'object' && parsed.skippedDays ? parsed.skippedDays : {},
-        muted: Boolean(parsed && parsed.muted),
-      };
-    } catch {
-      return { doneTodayMap: {}, skippedDays: {}, muted: false };
+function playCelebration() {
+  if (muted) return;
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
     }
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const t = audioCtx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + i * 0.06);
+      g.gain.setValueAtTime(0.001, t + i * 0.06);
+      g.gain.linearRampToValueAtTime(0.11, t + i * 0.06 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.06 + 0.35);
+      osc.connect(g).connect(audioCtx.destination);
+      osc.start(t + i * 0.06);
+      osc.stop(t + i * 0.06 + 0.38);
+    });
+  } catch {}
+}
+
+function getLogsMap() {
+  const m = new Map();
+  for (const l of appData.dailyLogs || []) m.set(l.dayNum, l);
+  return m;
+}
+
+function effectiveTodaySaved() {
+  const base = appData.today?.dayNum === todayDay ? (appData.today.repsSaved || 0) : 0;
+  const queued = getQueuedRepsForDay(todayDay);
+  return Math.min(todayDay, base + queued);
+}
+
+function isDayDone(d, map = getLogsMap()) {
+  if (d === todayDay) return Boolean(appData.today?.completed);
+  return Boolean(map.get(d)?.completed);
+}
+
+function openSheet(html) {
+  el.sheetCard.innerHTML = html;
+  el.sheetOverlay.classList.remove('is-hidden');
+  document.body.classList.add('modal-open');
+  if (unregisterSheetBack) unregisterSheetBack();
+  unregisterSheetBack = backNavigation.register(closeSheet);
+}
+
+function closeSheet() {
+  el.sheetOverlay.classList.add('is-hidden');
+  document.body.classList.remove('modal-open');
+  if (unregisterSheetBack) {
+    unregisterSheetBack();
+    unregisterSheetBack = null;
   }
+}
 
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota/privacy-mode errors gracefully
-    }
-  }
+el.sheetBackdrop.addEventListener('click', closeSheet);
 
-  const state = loadState();
-  let todayRaw = rawTodayDayNumber();
-  let todayDay = activeDayNumber();
-  let selectedDay = todayDay;
-  let hoveredCurveDay = todayDay;
-  let displayedGrandTotal = null;
-  let countAnimId = null;
-  let toastTimer = null;
-  let audioCtx = null;
-
-  // DOM refs
-  const el = {
-    todayDateLabel: document.getElementById('todayDateLabel'),
-    midnightCountdown: document.getElementById('midnightCountdown'),
-    soundToggle: document.getElementById('soundToggle'),
-    soundIconOn: document.getElementById('soundIconOn'),
-    soundIconOff: document.getElementById('soundIconOff'),
-    shareBtn: document.getElementById('shareBtn'),
-
-    heroCard: document.getElementById('heroCard'),
-    dayLabel: document.getElementById('dayLabel'),
-    streakValue: document.getElementById('streakValue'),
-    dialProgress: document.getElementById('dialProgress'),
-    dialPulse: document.getElementById('dialPulse'),
-    heroKicker: document.getElementById('heroKicker'),
-    todayTarget: document.getElementById('todayTarget'),
-    todayUnit: document.getElementById('todayUnit'),
-    completeBtn: document.getElementById('completeBtn'),
-    ctaLabel: document.getElementById('ctaLabel'),
-    tomorrowPreview: document.getElementById('tomorrowPreview'),
-    afterTodayHint: document.getElementById('afterTodayHint'),
-
-    pastRangeLabel: document.getElementById('pastRangeLabel'),
-    pastTotal: document.getElementById('pastTotal'),
-    pastBarFill: document.getElementById('pastBarFill'),
-    pastFormulaLabel: document.getElementById('pastFormulaLabel'),
-    pastAvgLabel: document.getElementById('pastAvgLabel'),
-    totalCard: document.getElementById('totalCard'),
-    totalDelta: document.getElementById('totalDelta'),
-    grandTotal: document.getElementById('grandTotal'),
-    totalBarFill: document.getElementById('totalBarFill'),
-    yearPctLabel: document.getElementById('yearPctLabel'),
-    dayPctValue: document.getElementById('dayPctValue'),
-    daysLeftValue: document.getElementById('daysLeftValue'),
-
-    matrixSummary: document.getElementById('matrixSummary'),
-    monthRow: document.getElementById('monthRow'),
-    matrixGrid: document.getElementById('matrixGrid'),
-    matrixScroll: document.getElementById('matrixScroll'),
-
-    inspDay: document.getElementById('inspDay'),
-    inspDate: document.getElementById('inspDate'),
-    inspReps: document.getElementById('inspReps'),
-    inspCum: document.getElementById('inspCum'),
-    inspToggle: document.getElementById('inspToggle'),
-
-    curveSvg: document.getElementById('curveSvg'),
-    curveDayLabel: document.getElementById('curveDayLabel'),
-    curveValueLabel: document.getElementById('curveValueLabel'),
-    milestoneRow: document.getElementById('milestoneRow'),
-
-    missedCountLabel: document.getElementById('missedCountLabel'),
-    resetBtn: document.getElementById('resetBtn'),
-    toast: document.getElementById('toast'),
-  };
-
-  // Day completion model:
-  // Past days (1 .. todayRaw - 1) default to completed unless explicitly skipped by user.
-  // Today (todayRaw) starts pending until user taps "Mark done" (stored in doneTodayMap).
-  function isDayDone(dayNum) {
-    if (dayNum < 1 || dayNum > TOTAL_DAYS) return false;
-    if (dayNum > todayRaw) return false;
-    if (dayNum === todayRaw) return Boolean(state.doneTodayMap[dayNum]);
-    return !state.skippedDays[dayNum];
-  }
-
-  function computeMetrics() {
-    let pastReps = 0;
-    let pastDoneCount = 0;
-    let missedPastCount = 0;
-    const pastEnd = Math.min(TOTAL_DAYS, todayRaw - 1);
-
-    for (let d = 1; d <= pastEnd; d++) {
-      if (!state.skippedDays[d]) {
-        pastReps += d;
-        pastDoneCount++;
-      } else {
-        missedPastCount++;
-      }
-    }
-
-    const challengeEnded = todayRaw > TOTAL_DAYS;
-    const challengeNotStarted = todayRaw < 1;
-    const todayDone = !challengeEnded && !challengeNotStarted && Boolean(state.doneTodayMap[todayDay]);
-    const totalReps = pastReps + (todayDone ? todayDay : 0);
-    const totalDoneDays = pastDoneCount + (todayDone ? 1 : 0);
-
-    // Current consecutive streak counting back from today (if done) or yesterday
-    let streak = 0;
-    let cursor = challengeEnded ? TOTAL_DAYS : todayDone ? todayDay : todayDay - 1;
-    while (cursor >= 1 && isDayDone(cursor)) {
-      streak++;
-      cursor--;
-    }
-
-    return {
-      pastEnd,
-      pastReps,
-      pastDoneCount,
-      missedPastCount,
-      todayDone,
-      totalReps,
-      totalDoneDays,
-      streak,
-      challengeEnded,
-      challengeNotStarted,
+const cameraModal = new CameraModal({
+  isMuted: () => muted,
+  onRep: async (newSavedCount) => {
+    appData.today = {
+      ...appData.today,
+      dayNum: todayDay,
+      targetReps: todayDay,
+      repsSaved: Math.max(appData.today?.repsSaved || 0, newSavedCount),
     };
+    renderAll();
+    const res = await enqueueAndSyncRep(todayDay, 1);
+    if (res?.today) {
+      appData.today = { ...appData.today, ...res.today };
+      renderAll();
+    }
+  },
+  onTargetReached: () => {
+    showToast('Tap Complete to lock in today!');
+  },
+});
+
+const onboarding = new OnboardingFlow({
+  onComplete: (sessionData) => {
+    applyServerData(sessionData);
+    renderAll();
+    showToast(`Welcome, ${sessionData.user?.username || 'athlete'}!`);
+    pollNudges();
+  },
+});
+
+function applyServerData(data) {
+  if (!data) return;
+  if (data.serverNowMs) serverOffsetMs = data.serverNowMs - Date.now();
+  if (data.todayDay) todayDay = data.todayDay;
+  if (data.user) appData.user = data.user;
+  if (data.today) appData.today = data.today;
+  if (typeof data.streak === 'number') appData.streak = data.streak;
+  if (Array.isArray(data.dailyLogs)) appData.dailyLogs = data.dailyLogs;
+  if (data.reminders) appData.reminders = data.reminders;
+  if (Array.isArray(data.groups)) appData.groups = data.groups;
+  if (data.vapidPublicKey) appData.vapidPublicKey = data.vapidPublicKey;
+
+  if (appData.user?.avatarId) {
+    el.profileBtn.innerHTML = renderAvatarSvg(appData.user.avatarId);
+  }
+  syncLocalReminders({
+    enabled: appData.reminders.enabled,
+    times: appData.reminders.times,
+    todayCompleted: Boolean(appData.today?.completed),
+    todayReps: effectiveTodaySaved(),
+    todayTarget: todayDay,
+  });
+}
+
+function renderCountdown() {
+  const info = algiersNowInfo(Date.now() + serverOffsetMs);
+  const s = Math.floor(info.msUntilReset / 1000);
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  el.midnightCountdown.textContent = `DZ ${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+
+  if (info.todayDay !== todayDay) {
+    todayDay = info.todayDay;
+    selectedDay = todayDay;
+    refreshFromServer();
+  }
+}
+
+function renderHeroAndStats() {
+  const map = getLogsMap();
+  const saved = effectiveTodaySaved();
+  const done = Boolean(appData.today?.completed);
+  const readyToComplete = !done && saved >= todayDay;
+
+  el.todayDateLabel.textContent = fmtDateShort.format(dateForDay(todayDay)).toUpperCase();
+  el.dayLabel.textContent = `DAY ${padDay(todayDay)}`;
+  el.streakValue.textContent = String(appData.streak || 0);
+  el.todayTarget.textContent = String(todayDay);
+  el.heroCard.dataset.state = done ? 'done' : readyToComplete ? 'ready' : 'pending';
+  el.totalCard.dataset.state = done ? 'done' : 'pending';
+
+  const progressRatio = done ? 1 : Math.min(1, saved / Math.max(1, todayDay));
+  el.dialProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+  el.dialProgress.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - progressRatio));
+
+  if (done) {
+    el.heroKicker.textContent = 'COMPLETED';
+    el.todayUnit.textContent = `${todayDay} / ${todayDay} DONE`;
+    el.openCamBtn.classList.add('is-hidden');
+    el.completeBtn.classList.remove('is-hidden');
+    el.completeBtn.disabled = true;
+    el.completeBtn.classList.add('is-done');
+    el.completeLabel.textContent = `Day ${padDay(todayDay)} locked in`;
+  } else if (readyToComplete) {
+    el.heroKicker.textContent = 'TARGET HIT';
+    el.todayUnit.textContent = `${saved} / ${todayDay} SAVED`;
+    el.openCamBtn.classList.add('is-hidden');
+    el.completeBtn.classList.remove('is-hidden');
+    el.completeBtn.disabled = false;
+    el.completeBtn.classList.remove('is-done');
+    el.completeLabel.textContent = `I’ve done all ${todayDay} push-ups`;
+  } else {
+    el.heroKicker.textContent = 'TODAY';
+    el.todayUnit.textContent = `${saved} / ${todayDay} SAVED`;
+    el.openCamBtn.classList.remove('is-hidden');
+    el.openCamLabel.textContent = saved > 0 ? `Resume camera · ${saved} / ${todayDay}` : `Start camera · ${todayDay} reps`;
+    el.completeBtn.classList.remove('is-hidden');
+    el.completeBtn.disabled = true;
+    el.completeBtn.classList.remove('is-done');
+    el.completeLabel.textContent = `Locked · ${todayDay - saved} left`;
   }
 
-  // Subtle Web Audio tactile synth (zero external assets)
-  function playTone(kind) {
-    if (state.muted) return;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtx) audioCtx = new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+  const nextDay = Math.min(TOTAL_DAYS, todayDay + 1);
+  el.tomorrowPreview.textContent = `Tomorrow · ${nextDay}`;
+  el.afterTodayHint.textContent = `Day ${todayDay} cum. · ${fmtInt.format(cumulative(todayDay))}`;
 
-      const now = audioCtx.currentTime;
-      if (kind === 'done') {
-        // Warm ascending fifth chime (C5 -> G5)
-        [
-          { freq: 523.25, t: 0, dur: 0.24, gain: 0.085 },
-          { freq: 783.99, t: 0.075, dur: 0.34, gain: 0.075 },
-        ].forEach(({ freq, t, dur, gain }) => {
-          const osc = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq, now + t);
-          g.gain.setValueAtTime(0.0001, now + t);
-          g.gain.exponentialRampToValueAtTime(gain, now + t + 0.015);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + t + dur);
-          osc.connect(g);
-          g.connect(audioCtx.destination);
-          osc.start(now + t);
-          osc.stop(now + t + dur + 0.02);
-        });
-      } else if (kind === 'undo') {
-        const osc = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(340, now);
-        osc.frequency.exponentialRampToValueAtTime(240, now + 0.11);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-        osc.connect(g);
-        g.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.14);
-      } else if (kind === 'tick') {
-        const osc = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(620, now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.exponentialRampToValueAtTime(0.022, now + 0.005);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
-        osc.connect(g);
-        g.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.04);
-      }
-    } catch {
-      // Ignore audio errors on restricted devices
-    }
+  let pastSum = 0;
+  let pastDoneCount = 0;
+  for (let d = 1; d < todayDay; d++) {
+    const l = map.get(d);
+    if (l?.completed) { pastSum += d; pastDoneCount++; }
+    else if (l?.repsSaved) pastSum += l.repsSaved;
+  }
+  const grandTotal = pastSum + (done ? todayDay : saved);
+  const pastMax = cumulative(todayDay - 1);
+
+  el.pastRangeLabel.textContent = todayDay > 1 ? `D1–D${todayDay - 1}` : 'DAY 1';
+  el.pastTotal.textContent = fmtInt.format(pastSum);
+  el.pastBarFill.style.width = `${pastMax > 0 ? Math.min(100, (pastSum / pastMax) * 100) : 0}%`;
+  el.pastFormulaLabel.textContent = `${pastDoneCount}/${Math.max(0, todayDay - 1)} days`;
+  el.pastAvgLabel.textContent = `Avg ${todayDay > 1 ? Math.round(pastSum / (todayDay - 1)) : 0}/d`;
+
+  el.grandTotal.textContent = fmtInt.format(grandTotal);
+  el.totalDelta.textContent = done ? `+${todayDay} ✓` : `+${Math.max(0, todayDay - saved)} left`;
+  el.totalBarFill.style.width = `${Math.max(0.5, (grandTotal / YEAR_GOAL) * 100)}%`;
+  el.yearPctLabel.textContent = `${((grandTotal / YEAR_GOAL) * 100).toFixed(2)}%`;
+
+  el.dayPctValue.textContent = `${((todayDay / TOTAL_DAYS) * 100).toFixed(1)}%`;
+  el.daysLeftValue.textContent = String(TOTAL_DAYS - todayDay);
+
+  let totalDaysDone = done ? 1 : 0;
+  for (let d = 1; d < todayDay; d++) if (map.get(d)?.completed) totalDaysDone++;
+  el.matrixSummary.textContent = `${totalDaysDone} done · ${TOTAL_DAYS - totalDaysDone} left`;
+}
+
+function renderSquad() {
+  const groups = appData.groups || [];
+  if (!groups.length) {
+    el.squadTitle.textContent = 'SQUAD';
+    el.squadSummary.textContent = 'No group yet';
+    el.squadCodeBtn.classList.add('is-hidden');
+    el.squadTabs.classList.add('is-hidden');
+    el.squadList.innerHTML = `
+      <div class="squad-empty">
+        <p>Create a group or enter a friend’s 6-character code to track daily push-ups together.</p>
+        <button type="button" class="sq-cta-btn" id="emptyJoinGrpBtn">Create or Join Group</button>
+      </div>
+    `;
+    el.squadList.querySelector('#emptyJoinGrpBtn').addEventListener('click', openGroupsSheet);
+    return;
   }
 
-  function showToast(msg) {
-    el.toast.textContent = msg;
-    el.toast.classList.add('is-visible');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      el.toast.classList.remove('is-visible');
-    }, 1800);
-  }
+  if (activeGroupIdx >= groups.length) activeGroupIdx = 0;
+  const g = groups[activeGroupIdx];
+  el.squadTitle.textContent = g.name.toUpperCase();
+  el.squadSummary.textContent = `${g.doneCount}/${g.memberCount} done today`;
+  el.squadCodeText.textContent = g.code;
+  el.squadCodeBtn.classList.remove('is-hidden');
 
-  function animateGrandTotal(target) {
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (displayedGrandTotal === null || prefersReduced || displayedGrandTotal === target) {
-      displayedGrandTotal = target;
-      el.grandTotal.textContent = fmtInt.format(target);
-      return;
-    }
-
-    cancelAnimationFrame(countAnimId);
-    const startVal = displayedGrandTotal;
-    const diff = target - startVal;
-    const duration = Math.min(480, Math.max(240, Math.abs(diff) * 14));
-    const t0 = performance.now();
-
-    function step(now) {
-      const p = Math.min(1, (now - t0) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
-      const current = Math.round(startVal + diff * eased);
-      displayedGrandTotal = current;
-      el.grandTotal.textContent = fmtInt.format(current);
-      if (p < 1) {
-        countAnimId = requestAnimationFrame(step);
-      } else {
-        displayedGrandTotal = target;
-      }
-    }
-
-    countAnimId = requestAnimationFrame(step);
-  }
-
-  function formatYearPct(reps) {
-    const pct = (reps / YEAR_GOAL) * 100;
-    if (pct === 0) return '0%';
-    if (pct < 0.1) return `${pct.toFixed(3)}%`;
-    if (pct < 1) return `${pct.toFixed(2)}%`;
-    return `${pct.toFixed(1)}%`;
-  }
-
-  function triggerCelebration() {
-    el.dialPulse.classList.remove('is-pulsing');
-    void el.dialPulse.getBoundingClientRect();
-    el.dialPulse.classList.add('is-pulsing');
-
-    el.todayTarget.classList.remove('is-popping');
-    void el.todayTarget.getBoundingClientRect();
-    el.todayTarget.classList.add('is-popping');
-
-    if (navigator.vibrate) {
-      try {
-        navigator.vibrate(22);
-      } catch {
-        // Ignore unsupported vibration calls
-      }
-    }
-  }
-
-  // Toggle today's completion
-  function toggleToday() {
-    if (todayRaw < 1 || todayRaw > TOTAL_DAYS) return;
-    const next = !state.doneTodayMap[todayDay];
-    if (next) {
-      state.doneTodayMap[todayDay] = true;
-      delete state.skippedDays[todayDay];
-      playTone('done');
-      window.plusOneHaptic?.('done');
-      triggerCelebration();
-    } else {
-      delete state.doneTodayMap[todayDay];
-      playTone('undo');
-      window.plusOneHaptic?.('undo');
-    }
-    saveState();
-    render();
-  }
-
-  // Toggle any past day (1 .. todayRaw)
-  function toggleDay(dayNum) {
-    if (dayNum < 1 || dayNum > TOTAL_DAYS || dayNum > todayRaw) return;
-    if (dayNum === todayRaw) {
-      toggleToday();
-      return;
-    }
-    if (state.skippedDays[dayNum]) {
-      delete state.skippedDays[dayNum];
-      playTone('tick');
-      window.plusOneHaptic?.('tick');
-    } else {
-      state.skippedDays[dayNum] = true;
-      playTone('undo');
-      window.plusOneHaptic?.('undo');
-    }
-    saveState();
-    render();
-  }
-
-  // Build 365-day calendar grid once (aligned to Sun..Sat rows)
-  const dayCells = new Map();
-  const startDow = new Date(START_UTC).getUTCDay(); // Sat = 6 for 2026-12-19
-
-  function buildMatrix() {
-    const frag = document.createDocumentFragment();
-    const monthFrag = document.createDocumentFragment();
-
-    // Leading spacers to align Day 1 to its weekday row
-    for (let i = 0; i < startDow; i++) {
-      const spacer = document.createElement('span');
-      spacer.className = 'day-spacer';
-      spacer.setAttribute('aria-hidden', 'true');
-      frag.appendChild(spacer);
-    }
-
-    const totalCols = Math.ceil((startDow + TOTAL_DAYS) / 7);
-    const monthStarts = new Map();
-
-    for (let d = 1; d <= TOTAL_DAYS; d++) {
-      const dt = dateForDay(d);
-      const col = Math.floor((startDow + (d - 1)) / 7);
-      if (d === 1 || dt.getUTCDate() === 1) {
-        if (!monthStarts.has(col)) {
-          monthStarts.set(col, fmtMonth.format(dt).toUpperCase());
-        }
-      }
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'day-cell';
-      btn.setAttribute('role', 'gridcell');
-      btn.dataset.day = String(d);
-      const label = `Day ${d}, ${fmtDateShort.format(dt)}: ${d} push-ups`;
-      btn.setAttribute('aria-label', label);
-      btn.title = `${label} · ${fmtInt.format(cumulative(d))} total`;
-
-      btn.addEventListener('click', () => {
-        selectedDay = d;
-        hoveredCurveDay = d;
-        renderInspector();
-        updateMatrixSelection();
-        updateCurveHover(d);
-      });
-
-      btn.addEventListener('pointerenter', () => {
-        selectedDay = d;
-        renderInspector();
-      });
-
-      dayCells.set(d, btn);
-      frag.appendChild(btn);
-    }
-
-    el.monthRow.style.gridTemplateColumns = `repeat(${totalCols}, minmax(11px, 1fr))`;
-    el.matrixGrid.style.gridTemplateColumns = `repeat(${totalCols}, minmax(11px, 1fr))`;
-
-    for (let c = 0; c < totalCols; c++) {
-      const m = document.createElement('span');
-      m.className = 'month-label';
-      m.textContent = monthStarts.get(c) || '';
-      monthFrag.appendChild(m);
-    }
-
-    el.monthRow.innerHTML = '';
-    el.matrixGrid.innerHTML = '';
-    el.monthRow.appendChild(monthFrag);
-    el.matrixGrid.appendChild(frag);
-  }
-
-  function updateMatrixStatuses() {
-    for (let d = 1; d <= TOTAL_DAYS; d++) {
-      const cell = dayCells.get(d);
-      if (!cell) continue;
-      if (d === todayRaw) {
-        cell.dataset.status = state.doneTodayMap[d] ? 'today-done' : 'today';
-      } else if (d < todayRaw) {
-        cell.dataset.status = state.skippedDays[d] ? 'missed' : 'done-past';
-      } else {
-        cell.dataset.status = 'future';
-      }
-      cell.dataset.selected = d === selectedDay && d !== todayRaw ? 'true' : 'false';
-    }
-  }
-
-  function updateMatrixSelection() {
-    for (const [d, cell] of dayCells.entries()) {
-      cell.dataset.selected = d === selectedDay && d !== todayRaw ? 'true' : 'false';
-    }
-  }
-
-  const CHECK_ICON_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
-
-  function renderInspector() {
-    const d = Math.max(1, Math.min(TOTAL_DAYS, selectedDay));
-    const dt = dateForDay(d);
-    const done = isDayDone(d);
-    el.inspDay.textContent = `DAY ${padDay(d)}`;
-    el.inspDate.textContent = fmtDateFull.format(dt);
-    el.inspReps.textContent = fmtInt.format(d);
-    el.inspCum.textContent = fmtInt.format(cumulative(d));
-
-    if (d > todayRaw) {
-      const away = d - todayRaw;
-      el.inspToggle.disabled = true;
-      el.inspToggle.dataset.active = 'false';
-      el.inspToggle.textContent = away === 1 ? 'Tomorrow' : `In ${away} days`;
-    } else {
-      el.inspToggle.disabled = false;
-      el.inspToggle.dataset.active = done ? 'true' : 'false';
-      el.inspToggle.innerHTML = done
-        ? `${CHECK_ICON_SVG}<span>Completed</span>`
-        : d === todayRaw
-          ? 'Mark done'
-          : 'Mark completed';
-    }
-  }
-
-  // Genuine Cumulative Quadratic Curve (SVG)
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const CURVE = {
-    w: 760,
-    h: 210,
-    padL: 46,
-    padR: 18,
-    padT: 18,
-    padB: 28,
-  };
-  const plotW = CURVE.w - CURVE.padL - CURVE.padR;
-  const plotH = CURVE.h - CURVE.padT - CURVE.padB;
-
-  function curveX(dayNum) {
-    return CURVE.padL + ((dayNum - 1) / (TOTAL_DAYS - 1)) * plotW;
-  }
-
-  function curveY(val) {
-    return CURVE.padT + plotH - (val / YEAR_GOAL) * plotH;
-  }
-
-  let curveRefs = null;
-
-  function svgEl(tag, attrs = {}) {
-    const node = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      node.setAttribute(k, String(v));
-    }
-    return node;
-  }
-
-  function buildCurve() {
-    el.curveSvg.innerHTML = '';
-
-    // Gradients
-    const defs = svgEl('defs');
-    const gFuture = svgEl('linearGradient', { id: 'areaFutureGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
-    gFuture.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.08' }));
-    gFuture.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.005' }));
-
-    const gDone = svgEl('linearGradient', { id: 'areaDoneGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
-    gDone.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#EF233C', 'stop-opacity': '0.3' }));
-    gDone.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#EF233C', 'stop-opacity': '0.02' }));
-
-    defs.appendChild(gFuture);
-    defs.appendChild(gDone);
-    el.curveSvg.appendChild(defs);
-
-    // Y gridlines + authentic ticks
-    [0, 20000, 40000, 66795].forEach((val) => {
-      const y = curveY(val);
-      el.curveSvg.appendChild(svgEl('line', {
-        x1: CURVE.padL,
-        y1: y,
-        x2: CURVE.w - CURVE.padR,
-        y2: y,
-        class: 'curve-grid-line',
-      }));
-      const txt = svgEl('text', {
-        x: CURVE.padL - 9,
-        y: y + 3.5,
-        'text-anchor': 'end',
-        class: 'curve-axis-label',
-      });
-      txt.textContent = val === 0 ? '0' : val === 66795 ? '66.8k' : `${val / 1000}k`;
-      el.curveSvg.appendChild(txt);
-    });
-
-    // X axis labels
-    [1, 90, 180, 270, 365].forEach((d) => {
-      const x = curveX(d);
-      const txt = svgEl('text', {
-        x,
-        y: CURVE.h - 6,
-        'text-anchor': d === 1 ? 'start' : d === 365 ? 'end' : 'middle',
-        class: 'curve-axis-label',
-      });
-      txt.textContent = `D${d}`;
-      el.curveSvg.appendChild(txt);
-    });
-
-    // Full year path
-    const pts = [];
-    for (let d = 1; d <= TOTAL_DAYS; d += 2) {
-      pts.push([curveX(d), curveY(cumulative(d))]);
-    }
-    if (TOTAL_DAYS % 2 === 0) pts.push([curveX(TOTAL_DAYS), curveY(YEAR_GOAL)]);
-    else pts[pts.length - 1] = [curveX(TOTAL_DAYS), curveY(YEAR_GOAL)];
-
-    const lineD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const baseY = curveY(0).toFixed(1);
-    const areaD = `${lineD} L${curveX(TOTAL_DAYS).toFixed(1)},${baseY} L${curveX(1).toFixed(1)},${baseY} Z`;
-
-    el.curveSvg.appendChild(svgEl('path', { d: areaD, class: 'curve-area-future' }));
-    el.curveSvg.appendChild(svgEl('path', { d: lineD, class: 'curve-line-future' }));
-
-    // Active progress path (updated dynamically)
-    const doneArea = svgEl('path', { class: 'curve-area-done' });
-    const doneLine = svgEl('path', { class: 'curve-line-done' });
-    const guide = svgEl('line', { class: 'curve-guide', y1: CURVE.padT, y2: curveY(0) });
-    const dot = svgEl('circle', { r: 5.5, class: 'curve-dot' });
-
-    el.curveSvg.appendChild(doneArea);
-    el.curveSvg.appendChild(doneLine);
-    el.curveSvg.appendChild(guide);
-    el.curveSvg.appendChild(dot);
-
-    curveRefs = { doneArea, doneLine, guide, dot };
-
-    // Scrubbing interaction
-    function handlePointer(evt) {
-      const rect = el.curveSvg.getBoundingClientRect();
-      if (!rect.width) return;
-      const svgX = ((evt.clientX - rect.left) / rect.width) * CURVE.w;
-      const norm = Math.max(0, Math.min(1, (svgX - CURVE.padL) / plotW));
-      const d = Math.max(1, Math.min(TOTAL_DAYS, Math.round(norm * (TOTAL_DAYS - 1)) + 1));
-      hoveredCurveDay = d;
-      selectedDay = d;
-      updateCurveHover(d);
-      renderInspector();
-      updateMatrixSelection();
-    }
-
-    el.curveSvg.addEventListener('pointermove', handlePointer);
-    el.curveSvg.addEventListener('pointerdown', handlePointer);
-    el.curveSvg.addEventListener('pointerleave', () => {
-      hoveredCurveDay = todayDay;
-      updateCurveHover(todayDay);
-    });
-
-    // Milestones strip
-    const mFrag = document.createDocumentFragment();
-    MILESTONES.forEach((m) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'milestone-btn';
-      b.dataset.day = String(m.day);
-      b.innerHTML = `<strong>D${m.day}</strong><span>${m.label}</span>`;
+  if (groups.length > 1) {
+    el.squadTabs.classList.remove('is-hidden');
+    el.squadTabs.innerHTML = groups.map((gr, idx) => `
+      <button type="button" class="sq-tab ${idx === activeGroupIdx ? 'is-active' : ''}" data-idx="${idx}">${gr.name}</button>
+    `).join('');
+    el.squadTabs.querySelectorAll('.sq-tab').forEach((b) => {
       b.addEventListener('click', () => {
-        selectedDay = m.day;
-        hoveredCurveDay = m.day;
-        renderInspector();
-        updateMatrixSelection();
-        updateCurveHover(m.day);
-        const cell = dayCells.get(m.day);
-        if (cell && el.matrixScroll.scrollWidth > el.matrixScroll.clientWidth) {
-          cell.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-        }
+        activeGroupIdx = Number(b.dataset.idx);
+        renderSquad();
       });
-      mFrag.appendChild(b);
     });
-    el.milestoneRow.innerHTML = '';
-    el.milestoneRow.appendChild(mFrag);
+  } else {
+    el.squadTabs.classList.add('is-hidden');
   }
 
-  function updateCurveProgress(todayDone) {
-    if (!curveRefs) return;
-    const endD = Math.max(1, Math.min(TOTAL_DAYS, todayRaw > TOTAL_DAYS ? TOTAL_DAYS : todayDone ? todayDay : Math.max(1, todayDay - 1)));
-    const pts = [];
-    for (let d = 1; d <= endD; d++) {
-      pts.push([curveX(d), curveY(cumulative(d))]);
-    }
-    const baseY = curveY(0).toFixed(1);
-    const lineD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const areaD = `${lineD} L${curveX(endD).toFixed(1)},${baseY} L${curveX(1).toFixed(1)},${baseY} Z`;
+  el.squadList.innerHTML = g.members.map((m) => {
+    const pct = m.completed ? 100 : Math.min(100, Math.round((m.todayReps / Math.max(1, m.todayTarget)) * 100));
+    return `
+      <button type="button" class="sq-member ${m.completed ? 'is-done' : ''}" data-uid="${m.id}">
+        <span class="sq-avatar">${renderAvatarSvg(m.avatarId)}</span>
+        <span class="sq-info">
+          <span class="sq-name-row">
+            <strong>${escapeHtml(m.username)}${m.isSelf ? ' <em class="sq-you">YOU</em>' : ''}</strong>
+            <span class="sq-status ${m.completed ? 'done' : ''}">${m.completed ? 'DONE' : `${m.todayReps}/${m.todayTarget}`}</span>
+          </span>
+          <span class="sq-bar"><i style="width:${pct}%"></i></span>
+          <span class="sq-sub">${m.streak}d streak · ${fmtInt.format(m.totalReps)} total${!m.isSelf && !m.completed ? ' · Tap to nudge' : ''}</span>
+        </span>
+      </button>
+    `;
+  }).join('');
 
-    curveRefs.doneLine.setAttribute('d', lineD);
-    curveRefs.doneArea.setAttribute('d', areaD);
-
-    el.milestoneRow.querySelectorAll('.milestone-btn').forEach((btn) => {
-      const d = Number(btn.dataset.day);
-      const reached = todayRaw > d || (todayRaw === d && todayDone);
-      btn.classList.toggle('is-reached', reached);
+  el.squadList.querySelectorAll('.sq-member').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = g.members.find((x) => x.id === btn.dataset.uid);
+      if (!m) return;
+      if (m.isSelf) openProfileSheet();
+      else openMemberSheet(m, g);
     });
-
-    updateCurveHover(hoveredCurveDay);
-  }
-
-  function updateCurveHover(dayNum) {
-    if (!curveRefs) return;
-    const d = Math.max(1, Math.min(TOTAL_DAYS, dayNum));
-    const val = cumulative(d);
-    const x = curveX(d);
-    const y = curveY(val);
-    curveRefs.guide.setAttribute('x1', x.toFixed(1));
-    curveRefs.guide.setAttribute('x2', x.toFixed(1));
-    curveRefs.dot.setAttribute('cx', x.toFixed(1));
-    curveRefs.dot.setAttribute('cy', y.toFixed(1));
-    curveRefs.dot.classList.toggle('is-done', isDayDone(d));
-
-    const dt = fmtDateTiny.format(dateForDay(d));
-    el.curveDayLabel.textContent = `Day ${d} · ${dt}`;
-    el.curveValueLabel.textContent = fmtInt.format(val);
-  }
-
-  // Midnight rollover countdown
-  function updateCountdown() {
-    const now = new Date();
-    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
-    const diff = Math.max(0, nextMidnight.getTime() - now.getTime());
-    const hrs = Math.floor(diff / 3_600_000);
-    const mins = Math.floor((diff % 3_600_000) / 60_000);
-    const secs = Math.floor((diff % 60_000) / 1000);
-    el.midnightCountdown.textContent = `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
-
-    // Automatic rollover across midnight
-    const freshRaw = rawTodayDayNumber(now);
-    if (freshRaw !== todayRaw) {
-      todayRaw = freshRaw;
-      todayDay = activeDayNumber(now);
-      selectedDay = todayDay;
-      hoveredCurveDay = todayDay;
-      displayedGrandTotal = null;
-      render();
-    }
-  }
-
-  function renderSoundToggle() {
-    el.soundToggle.setAttribute('aria-pressed', state.muted ? 'true' : 'false');
-    el.soundIconOn.classList.toggle('is-hidden', state.muted);
-    el.soundIconOff.classList.toggle('is-hidden', !state.muted);
-  }
-
-  function render() {
-    const now = new Date();
-    el.todayDateLabel.textContent = fmtDateShort.format(new Date(localDayUTC(now))).toUpperCase();
-
-    const m = computeMetrics();
-    const isDone = m.todayDone;
-
-    el.heroCard.dataset.state = (isDone || m.challengeEnded) ? 'done' : 'pending';
-    el.totalCard.dataset.state = (isDone || m.challengeEnded) ? 'done' : 'pending';
-
-    el.dayLabel.textContent = `DAY ${padDay(todayDay)}`;
-    el.streakValue.textContent = fmtInt.format(m.streak);
-
-    if (m.challengeNotStarted) {
-      const waitDays = 1 - todayRaw;
-      el.heroKicker.textContent = 'STARTS IN';
-      el.todayTarget.textContent = fmtInt.format(waitDays);
-      el.todayUnit.textContent = waitDays === 1 ? 'DAY' : 'DAYS';
-      el.completeBtn.disabled = true;
-      el.completeBtn.setAttribute('aria-pressed', 'false');
-      el.ctaLabel.textContent = 'Dec 19, 2026';
-      el.tomorrowPreview.textContent = 'Day 1 · 1';
-      el.afterTodayHint.textContent = 'Year · 66,795';
-      el.dialProgress.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    } else if (m.challengeEnded) {
-      el.heroKicker.textContent = 'COMPLETE';
-      el.todayTarget.textContent = '365';
-      el.todayUnit.textContent = 'DAYS DONE';
-      el.completeBtn.disabled = true;
-      el.completeBtn.setAttribute('aria-pressed', 'true');
-      el.ctaLabel.textContent = 'Challenge complete';
-      el.tomorrowPreview.textContent = `${fmtInt.format(m.totalReps)} total`;
-      el.afterTodayHint.textContent = `Day ${todayRaw}`;
-      el.dialProgress.style.strokeDashoffset = '0';
-    } else {
-      el.heroKicker.textContent = isDone ? 'DONE TODAY' : 'TODAY';
-      el.todayTarget.textContent = fmtInt.format(todayDay);
-      el.todayUnit.textContent = todayDay === 1 ? 'PUSH-UP' : 'PUSH-UPS';
-      el.completeBtn.disabled = false;
-      el.completeBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
-      el.ctaLabel.textContent = isDone ? 'Done' : `Mark ${fmtInt.format(todayDay)} done`;
-
-      const tomorrow = todayDay < TOTAL_DAYS ? `Tomorrow · ${fmtInt.format(todayDay + 1)}` : 'Final day';
-      el.tomorrowPreview.textContent = tomorrow;
-      el.afterTodayHint.textContent = isDone
-        ? `Day ${todayDay} logged`
-        : `After today · ${fmtInt.format(m.pastReps + todayDay)}`;
-
-      // Ring reflects today's target progress when done, or subtle day progress sliver when pending
-      const ringPct = isDone ? 1 : Math.max(0.035, todayDay / TOTAL_DAYS);
-      el.dialProgress.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - ringPct));
-    }
-
-    // Past days metric
-    if (m.pastEnd <= 0) {
-      el.pastRangeLabel.textContent = 'D0';
-    } else if (m.pastEnd === 1) {
-      el.pastRangeLabel.textContent = 'D1';
-    } else {
-      el.pastRangeLabel.textContent = `D1–D${m.pastEnd}`;
-    }
-    el.pastTotal.textContent = fmtInt.format(m.pastReps);
-    el.pastBarFill.style.width = `${Math.min(100, Math.max(m.pastReps > 0 ? 1.5 : 0, (m.pastReps / YEAR_GOAL) * 100))}%`;
-    if (m.pastEnd <= 0) {
-      el.pastFormulaLabel.textContent = '0';
-      el.pastAvgLabel.textContent = 'Day 1';
-    } else {
-      const doneList = [];
-      for (let d = 1; d <= m.pastEnd; d++) {
-        if (!state.skippedDays[d]) doneList.push(d);
-      }
-      el.pastFormulaLabel.textContent = doneList.length === 0
-        ? '0'
-        : doneList.length <= 4
-          ? doneList.join(' + ')
-          : `${doneList.length} days`;
-      const avg = doneList.length > 0 ? m.pastReps / doneList.length : 0;
-      el.pastAvgLabel.textContent = `Avg ${Number.isInteger(avg) ? avg : avg.toFixed(1)}/d`;
-    }
-
-    // Grand total metric (animated smoothly on toggle)
-    animateGrandTotal(m.totalReps);
-    if (m.challengeEnded) {
-      el.totalDelta.textContent = `${m.totalDoneDays}/365`;
-    } else if (isDone) {
-      el.totalDelta.textContent = `D1–D${todayDay}`;
-    } else if (m.challengeNotStarted) {
-      el.totalDelta.textContent = 'Soon';
-    } else {
-      el.totalDelta.textContent = `+${fmtInt.format(todayDay)} → ${fmtInt.format(m.pastReps + todayDay)}`;
-    }
-    el.totalBarFill.style.width = `${Math.min(100, Math.max(m.totalReps > 0 ? 1.5 : 0, (m.totalReps / YEAR_GOAL) * 100))}%`;
-    el.yearPctLabel.textContent = formatYearPct(m.totalReps);
-
-    // Day % & Left
-    const daysDonePct = ((todayDay / TOTAL_DAYS) * 100).toFixed(1);
-    el.dayPctValue.textContent = m.challengeNotStarted ? '0%' : `${daysDonePct}%`;
-    el.daysLeftValue.textContent = m.challengeNotStarted
-      ? String(TOTAL_DAYS)
-      : String(Math.max(0, TOTAL_DAYS - todayDay));
-
-    // Matrix summary
-    const daysLeftMatrix = TOTAL_DAYS - m.totalDoneDays;
-    el.matrixSummary.textContent = `${m.totalDoneDays} done · ${daysLeftMatrix} left`;
-
-    // Footer missed / reset affordance (only shown when user has edited local overrides)
-    const hasCustom = Object.keys(state.skippedDays).length > 0 || Object.keys(state.doneTodayMap).length > 0;
-    if (m.missedPastCount > 0) {
-      el.missedCountLabel.textContent = `${m.missedPastCount} missed`;
-      el.missedCountLabel.classList.remove('is-hidden');
-    } else {
-      el.missedCountLabel.classList.add('is-hidden');
-    }
-    el.resetBtn.classList.toggle('is-hidden', !hasCustom);
-
-    updateMatrixStatuses();
-    renderInspector();
-    updateCurveProgress(isDone);
-    renderSoundToggle();
-  }
-
-  // Event bindings
-  el.completeBtn.addEventListener('click', toggleToday);
-  el.inspToggle.addEventListener('click', () => toggleDay(selectedDay));
-
-  el.soundToggle.addEventListener('click', () => {
-    state.muted = !state.muted;
-    saveState();
-    renderSoundToggle();
-    if (!state.muted) playTone('tick');
-    showToast(state.muted ? 'Sound off' : 'Sound on');
   });
+}
 
-  el.shareBtn.addEventListener('click', async () => {
-    const url = window.plusOneShareUrl || window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast('Link copied');
-    } catch {
-      const inp = document.createElement('input');
-      inp.value = url;
-      document.body.appendChild(inp);
-      inp.select();
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function openMemberSheet(m, g) {
+  const canNudge = !m.completed && m.cooldownSec <= 0;
+  const nudgeLabel = m.completed
+    ? `Already done today`
+    : m.cooldownSec > 0
+      ? `Nudged · wait ${Math.ceil(m.cooldownSec / 60)}m`
+      : `Send nudge to ${m.username}`;
+
+  openSheet(`
+    <div class="sheet-head">
+      <div class="sheet-avatar-lg">${renderAvatarSvg(m.avatarId)}</div>
+      <div class="sheet-title-col">
+        <h3>${escapeHtml(m.username)}</h3>
+        <span class="sheet-sub">${escapeHtml(g.name)}</span>
+      </div>
+      <button type="button" class="icon-btn" id="shClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-stats">
+      <div><span>TODAY</span><strong>${m.todayReps} / ${m.todayTarget}</strong></div>
+      <div><span>STREAK</span><strong>${m.streak}d</strong></div>
+      <div><span>TOTAL</span><strong>${fmtInt.format(m.totalReps)}</strong></div>
+    </div>
+    <button type="button" class="cta-btn ${canNudge ? '' : 'is-disabled'}" id="shNudgeBtn" ${canNudge ? '' : 'disabled'}>
+      ${escapeHtml(nudgeLabel)}
+    </button>
+  `);
+  el.sheetCard.querySelector('#shClose').addEventListener('click', closeSheet);
+  const nb = el.sheetCard.querySelector('#shNudgeBtn');
+  if (nb && canNudge) {
+    nb.addEventListener('click', async () => {
+      nb.disabled = true;
+      nb.textContent = 'Sending nudge…';
       try {
-        document.execCommand('copy');
-        showToast('Link copied');
-      } catch {
-        showToast(url);
+        await apiFetch('/api/nudges/send', {
+          method: 'POST',
+          body: JSON.stringify({ toUserId: m.id, groupId: g.id }),
+        });
+        showToast(`Nudge sent to ${m.username}!`);
+        closeSheet();
+        refreshGroupsOnly();
+      } catch (err) {
+        showToast(err.message);
+        nb.textContent = err.message;
       }
-      inp.remove();
+    });
+  }
+}
+
+function openProfileSheet() {
+  if (!appData.user) return;
+  const curAv = appData.user.avatarId;
+  const rem = appData.reminders || { enabled: true, times: ['10:00', '19:00'] };
+
+  openSheet(`
+    <div class="sheet-head">
+      <div class="sheet-avatar-lg" id="shMyAv">${renderAvatarSvg(curAv)}</div>
+      <div class="sheet-title-col">
+        <h3>${escapeHtml(appData.user.username)}</h3>
+        <span class="sheet-sub">${escapeHtml(getClientTimezone())} · Reset: Algeria UTC+1</span>
+      </div>
+      <button type="button" class="icon-btn" id="shClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="sheet-section">
+      <span class="sheet-label">EMBLEM</span>
+      <div class="ob-avatar-grid compact">
+        ${AVATAR_LIST.map((a) => `
+          <button type="button" class="ob-av-btn ${a.id === curAv ? 'is-selected' : ''}" data-av="${a.id}" title="${a.name}">
+            ${a.svg}
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="sheet-section">
+      <div class="sheet-row-between">
+        <span class="sheet-label">DAILY REMINDERS</span>
+        <label class="switch-inline"><input type="checkbox" id="shRemEnabled" ${rem.enabled ? 'checked' : ''} /><span>On</span></label>
+      </div>
+      <div class="ob-count-row" id="shRemCntRow">
+        ${[1, 2, 3, 4].map((n) => `<button type="button" class="ob-cnt-btn ${n === rem.times.length ? 'is-active' : ''}" data-n="${n}">${n}×/d</button>`).join('')}
+      </div>
+      <div class="ob-times-list" id="shRemTimes"></div>
+      <button type="button" class="sq-cta-btn" id="shSaveRemBtn">Save reminders</button>
+    </div>
+
+    <div class="sheet-footer-row">
+      <button type="button" class="text-btn" id="shManageGroups">Manage groups</button>
+      <button type="button" class="text-btn danger" id="shLogoutBtn">Sign out</button>
+    </div>
+  `);
+
+  el.sheetCard.querySelector('#shClose').addEventListener('click', closeSheet);
+  el.sheetCard.querySelector('#shManageGroups').addEventListener('click', openGroupsSheet);
+  el.sheetCard.querySelector('#shLogoutBtn').addEventListener('click', async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setToken('');
+    closeSheet();
+    onboarding.open({ vapidPublicKey: appData.vapidPublicKey });
+  });
+
+  el.sheetCard.querySelectorAll('.ob-av-btn').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const av = b.dataset.av;
+      el.sheetCard.querySelectorAll('.ob-av-btn').forEach((x) => x.classList.toggle('is-selected', x === b));
+      el.sheetCard.querySelector('#shMyAv').innerHTML = renderAvatarSvg(av);
+      try {
+        const res = await apiFetch('/api/me', { method: 'PATCH', body: JSON.stringify({ avatarId: av, timezone: getClientTimezone() }) });
+        applyServerData(res);
+        renderAll();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  let times = rem.times.slice();
+  const drawTimes = () => {
+    el.sheetCard.querySelector('#shRemTimes').innerHTML = times.map((t, i) => `
+      <label class="ob-time-row"><span>Alert ${i + 1}</span><input type="time" data-idx="${i}" value="${t}" /></label>
+    `).join('');
+    el.sheetCard.querySelectorAll('#shRemTimes input').forEach((inp) => {
+      inp.addEventListener('change', () => { times[Number(inp.dataset.idx)] = inp.value; });
+    });
+  };
+  drawTimes();
+
+  el.sheetCard.querySelectorAll('#shRemCntRow .ob-cnt-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      const n = Number(b.dataset.n);
+      const defs = ['09:00', '14:00', '19:00', '21:30'];
+      times = times.slice(0, n);
+      while (times.length < n) times.push(defs[times.length] || '20:00');
+      el.sheetCard.querySelectorAll('#shRemCntRow .ob-cnt-btn').forEach((x) => x.classList.toggle('is-active', x === b));
+      drawTimes();
+    });
+  });
+
+  el.sheetCard.querySelector('#shSaveRemBtn').addEventListener('click', async () => {
+    const enabled = el.sheetCard.querySelector('#shRemEnabled').checked;
+    if (enabled) await enableNotifications(appData.vapidPublicKey);
+    try {
+      const res = await apiFetch('/api/reminders', { method: 'PUT', body: JSON.stringify({ enabled, times }) });
+      appData.reminders = res.reminders;
+      await syncLocalReminders({
+        enabled: res.reminders.enabled,
+        times: res.reminders.times,
+        todayCompleted: Boolean(appData.today?.completed),
+        todayReps: effectiveTodaySaved(),
+        todayTarget: todayDay,
+      });
+      showToast(enabled ? 'Reminders saved!' : 'Reminders muted');
+      closeSheet();
+    } catch (err) {
+      showToast(err.message);
     }
   });
+}
 
-  el.resetBtn.addEventListener('click', () => {
-    state.doneTodayMap = {};
-    state.skippedDays = {};
-    saveState();
-    playTone('undo');
-    render();
-    showToast('Reset');
+function openGroupsSheet() {
+  const groups = appData.groups || [];
+  openSheet(`
+    <div class="sheet-head">
+      <div class="sheet-title-col"><h3>Groups</h3><span class="sheet-sub">Create or join with a 6-char code</span></div>
+      <button type="button" class="icon-btn" id="shClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="ob-group-box">
+      <div class="ob-field-label">Create group</div>
+      <div class="ob-inline">
+        <input type="text" id="sgName" maxlength="28" placeholder="Squad name" />
+        <button type="button" class="ob-btn-inline" id="sgCreateBtn">Create</button>
+      </div>
+    </div>
+
+    <div class="ob-group-box">
+      <div class="ob-field-label">Join by code</div>
+      <div class="ob-inline">
+        <input type="text" id="sgCode" maxlength="6" placeholder="K7M4RX" class="ob-code-input" />
+        <button type="button" class="ob-btn-inline" id="sgJoinBtn">Join</button>
+      </div>
+    </div>
+
+    ${groups.length ? `
+      <div class="sheet-section">
+        <span class="sheet-label">YOUR GROUPS</span>
+        ${groups.map((g) => `
+          <div class="sg-row">
+            <div><strong>${escapeHtml(g.name)}</strong><span class="sg-code">${g.code}</span></div>
+            <button type="button" class="text-btn danger" data-leave="${g.id}">Leave</button>
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
+  `);
+
+  el.sheetCard.querySelector('#shClose').addEventListener('click', closeSheet);
+  const codeInp = el.sheetCard.querySelector('#sgCode');
+  codeInp.addEventListener('input', () => { codeInp.value = codeInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
+
+  el.sheetCard.querySelector('#sgCreateBtn').addEventListener('click', async () => {
+    const name = el.sheetCard.querySelector('#sgName').value.trim();
+    if (name.length < 2) return showToast('Enter a group name');
+    try {
+      const res = await apiFetch('/api/groups/create', { method: 'POST', body: JSON.stringify({ name }) });
+      appData.groups = res.groups;
+      activeGroupIdx = Math.max(0, res.groups.length - 1);
+      try { await navigator.clipboard.writeText(res.code); } catch {}
+      showToast(`Created! Code ${res.code} copied`);
+      renderSquad();
+      closeSheet();
+    } catch (err) { showToast(err.message); }
   });
 
-  document.addEventListener('keydown', (evt) => {
-    const tag = evt.target && evt.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
-    if (evt.code === 'Space') {
-      evt.preventDefault();
-      toggleToday();
-    } else if (evt.key.toLowerCase() === 's' && !evt.metaKey && !evt.ctrlKey) {
-      el.soundToggle.click();
-    } else if (evt.key === 'Escape') {
-      selectedDay = todayDay;
-      hoveredCurveDay = todayDay;
-      renderInspector();
-      updateMatrixSelection();
-      updateCurveHover(todayDay);
-    }
+  el.sheetCard.querySelector('#sgJoinBtn').addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/groups/join', { method: 'POST', body: JSON.stringify({ code: codeInp.value.trim() }) });
+      appData.groups = res.groups;
+      activeGroupIdx = Math.max(0, res.groups.length - 1);
+      showToast(`Joined ${res.joined.name}!`);
+      renderSquad();
+      closeSheet();
+    } catch (err) { showToast(err.message); }
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) updateCountdown();
+  el.sheetCard.querySelectorAll('[data-leave]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/api/groups/leave', { method: 'POST', body: JSON.stringify({ groupId: b.dataset.leave }) });
+        appData.groups = res.groups;
+        activeGroupIdx = 0;
+        renderSquad();
+        openGroupsSheet();
+      } catch (err) { showToast(err.message); }
+    });
   });
+}
 
-  // Boot
-  buildMatrix();
+function buildMatrix() {
+  const frag = document.createDocumentFragment();
+  const months = new Map();
+  for (let d = 1; d <= TOTAL_DAYS; d++) {
+    const col = Math.floor((d - 1) / 7);
+    const dt = dateForDay(d);
+    const mk = `${dt.getUTCFullYear()}-${dt.getUTCMonth()}`;
+    if (!months.has(mk)) months.set(mk, { col, label: fmtMonth.format(dt) });
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'matrix-cell';
+    cell.dataset.day = String(d);
+    cell.setAttribute('aria-label', `Day ${d}`);
+    cell.addEventListener('click', () => {
+      selectedDay = d;
+      updateInspector();
+      updateMatrixStates();
+    });
+    frag.appendChild(cell);
+    matrixCells.set(d, cell);
+  }
+  el.matrixGrid.innerHTML = '';
+  el.matrixGrid.appendChild(frag);
+  el.monthRow.innerHTML = Array.from(months.values()).map((m) => `<span style="grid-column:${m.col + 1}">${m.label}</span>`).join('');
+}
+
+function updateMatrixStates() {
+  const map = getLogsMap();
+  for (let d = 1; d <= TOTAL_DAYS; d++) {
+    const cell = matrixCells.get(d);
+    if (!cell) continue;
+    const done = isDayDone(d, map);
+    cell.classList.toggle('is-done', done);
+    cell.classList.toggle('is-today', d === todayDay);
+    cell.classList.toggle('is-future', d > todayDay);
+    cell.classList.toggle('is-selected', d === selectedDay);
+  }
+}
+
+function updateInspector() {
+  const d = selectedDay;
+  const map = getLogsMap();
+  const done = isDayDone(d, map);
+  el.inspDay.textContent = `DAY ${padDay(d)}`;
+  el.inspDate.textContent = fmtDateFull.format(dateForDay(d));
+  el.inspReps.textContent = String(d);
+  el.inspCum.textContent = fmtInt.format(cumulative(d));
+  el.inspStatus.textContent = done ? 'Done' : d === todayDay ? `${effectiveTodaySaved()}/${todayDay}` : d > todayDay ? 'Upcoming' : 'Missed';
+  el.inspStatus.classList.toggle('is-done', done);
+}
+
+function buildCurve() {
+  const W = 760, H = 210, px = 18, py = 18, pw = W - px * 2, ph = H - py * 2;
+  const xy = (d) => [px + ((d - 1) / (TOTAL_DAYS - 1)) * pw, H - py - (cumulative(d) / YEAR_GOAL) * ph];
+  const pts = [];
+  for (let d = 1; d <= TOTAL_DAYS; d += 4) pts.push(xy(d));
+  pts.push(xy(TOTAL_DAYS));
+  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${line} L${(px + pw).toFixed(1)},${(H - py).toFixed(1)} L${px},${(H - py).toFixed(1)} Z`;
+  const [tx, ty] = xy(todayDay);
+  el.curveSvg.innerHTML = `
+    <defs><linearGradient id="cFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#EF233C" stop-opacity="0.28"/><stop offset="100%" stop-color="#EF233C" stop-opacity="0.0"/></linearGradient></defs>
+    <path d="${area}" fill="url(#cFill)"/>
+    <path d="${line}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2"/>
+    <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="5" fill="#EF233C" stroke="#FFFFFF" stroke-width="2"/>
+  `;
+  el.curveDayLabel.textContent = `Day ${todayDay}`;
+  el.curveValueLabel.textContent = fmtInt.format(cumulative(todayDay));
+  el.milestoneRow.innerHTML = MILESTONES.map((m) => `
+    <span class="milestone-chip ${todayDay >= m.day ? 'is-reached' : ''}">D${m.day} · ${m.label}</span>
+  `).join('');
+}
+
+function renderAll() {
+  renderCountdown();
+  renderHeroAndStats();
+  renderSquad();
+  updateMatrixStates();
+  updateInspector();
   buildCurve();
-  render();
-  updateCountdown();
-  setInterval(updateCountdown, 1000);
+}
+
+async function refreshFromServer() {
+  if (!getToken()) return;
+  try {
+    await flushRepQueue();
+    const data = await apiFetch('/api/me');
+    applyServerData(data);
+    renderAll();
+  } catch (err) {
+    if (err.status === 401) {
+      setToken('');
+      onboarding.open({ vapidPublicKey: appData.vapidPublicKey });
+    }
+  }
+}
+
+async function refreshGroupsOnly() {
+  if (!getToken()) return;
+  try {
+    const res = await apiFetch('/api/groups');
+    appData.groups = res.groups;
+    renderSquad();
+  } catch {}
+}
+
+async function pollNudges() {
+  if (!getToken()) return;
+  try {
+    const res = await apiFetch('/api/nudges/poll');
+    for (const n of res.nudges || []) {
+      showToast(n.message);
+      showInAppNotification('+1 Push-Ups Nudge', n.message);
+      if (window.plusOneHaptic) window.plusOneHaptic('done');
+    }
+  } catch {}
+}
+
+// Event bindings
+el.openCamBtn.addEventListener('click', () => {
+  cameraModal.open({ savedReps: effectiveTodaySaved(), targetReps: todayDay });
+});
+
+el.completeBtn.addEventListener('click', async () => {
+  if (el.completeBtn.disabled) return;
+  el.completeBtn.disabled = true;
+  try {
+    await flushRepQueue();
+    const res = await apiFetch('/api/reps/complete', { method: 'POST' });
+    applyServerData(res);
+    renderAll();
+    playCelebration();
+    if (window.plusOneHaptic) window.plusOneHaptic('done');
+    showToast(`Day ${todayDay} complete!`);
+  } catch (err) {
+    showToast(err.message);
+    renderHeroAndStats();
+  }
+});
+
+el.squadCodeBtn.addEventListener('click', async () => {
+  const code = el.squadCodeText.textContent;
+  try { await navigator.clipboard.writeText(code); } catch {}
+  showToast(`Code ${code} copied`);
+});
+el.squadManageBtn.addEventListener('click', openGroupsSheet);
+el.profileBtn.addEventListener('click', () => {
+  if (appData.user) openProfileSheet();
+  else onboarding.open({ vapidPublicKey: appData.vapidPublicKey });
+});
+
+el.soundToggle.addEventListener('click', () => {
+  muted = !muted;
+  try { localStorage.setItem('plusone_muted_v2', muted ? '1' : '0'); } catch {}
+  el.soundToggle.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  el.soundIconOn.classList.toggle('is-hidden', muted);
+  el.soundIconOff.classList.toggle('is-hidden', !muted);
+});
+el.soundToggle.setAttribute('aria-pressed', muted ? 'true' : 'false');
+el.soundIconOn.classList.toggle('is-hidden', muted);
+el.soundIconOff.classList.toggle('is-hidden', !muted);
+
+// Init
+buildMatrix();
+el.profileBtn.innerHTML = renderAvatarSvg('apex');
+renderAll();
+ensureServiceWorker();
+
+setInterval(renderCountdown, 1000);
+setInterval(() => { if (!document.hidden && getToken()) { refreshGroupsOnly(); pollNudges(); } }, 20_000);
+window.addEventListener('online', () => { refreshFromServer(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && getToken()) { refreshFromServer(); pollNudges(); } });
+
+(async function boot() {
+  let geo = null;
+  try {
+    geo = await apiFetch('/api/geo');
+    if (geo.vapidPublicKey) appData.vapidPublicKey = geo.vapidPublicKey;
+    if (geo.serverNowMs) serverOffsetMs = geo.serverNowMs - Date.now();
+    if (geo.todayDay) todayDay = geo.todayDay;
+  } catch {}
+
+  if (!getToken()) {
+    onboarding.open({ vapidPublicKey: appData.vapidPublicKey });
+    return;
+  }
+  await refreshFromServer();
+  pollNudges();
 })();
