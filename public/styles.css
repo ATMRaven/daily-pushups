@@ -1456,15 +1456,39 @@ body.modal-open { overflow: hidden; }
 .ok-num { font-family: var(--font-display); font-size: 84px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .ok-sub { font-size: 13px; font-weight: 700; letter-spacing: 0.18em; color: var(--ink-muted); margin-top: 4px; }
 
-.ob-kinetic-pose { width: min(100%, 300px); }
-.ok-floor { stroke: rgba(255, 255, 255, 0.25); stroke-width: 2; }
-.ok-plank { stroke: #FFFFFF; stroke-width: 8; stroke-linecap: round; }
-.ok-head { fill: #FFFFFF; }
-.ok-arm { stroke: #FFFFFF; stroke-width: 7; stroke-linecap: round; }
-.ok-arrow { fill: none; stroke: var(--accent-bright); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; animation: okArrowPulse 1.3s ease-in-out infinite; }
-@keyframes okArrowPulse { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(10px); } }
-.ok-body-anim { transform-origin: 48px 96px; animation: okRep 1.6s ease-in-out infinite; }
-@keyframes okRep { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(10deg); } }
+.ob-sketch-frame {
+  position: relative;
+  width: min(100%, 340px);
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #131315;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+}
+.ob-sketch-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: obSketchZoom 4s ease-out forwards;
+}
+@keyframes obSketchZoom { from { transform: scale(1.0); } to { transform: scale(1.06); } }
+.ob-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent-bright) 20%, #FFFFFF 50%, var(--accent-bright) 80%, transparent 100%);
+  box-shadow: 0 0 14px rgba(239, 35, 60, 0.7);
+  animation: obScan 2.2s ease-in-out infinite;
+}
+@keyframes obScan { 0%, 100% { top: 14%; opacity: 0.35; } 50% { top: 82%; opacity: 1; } }
+.ob-brk { position: absolute; width: 14px; height: 14px; border-color: rgba(255, 255, 255, 0.65); border-style: solid; }
+.ob-brk.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+.ob-brk.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+.ob-brk.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+.ob-brk.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
 
 .ob-kinetic-squad { position: relative; width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; }
 .ok-sq-node { position: absolute; width: 68px; height: 68px; border-radius: 18px; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.18); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6); }

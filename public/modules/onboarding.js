@@ -127,17 +127,13 @@ export class OnboardingFlow {
       },
       {
         visual: `
-          <div class="ob-kinetic-pose">
-            <svg viewBox="0 0 260 160" aria-hidden="true">
-              <line x1="20" y1="132" x2="240" y2="132" class="ok-floor"/>
-              <g class="ok-body-anim">
-                <line x1="48" y1="96" x2="188" y2="54" class="ok-plank"/>
-                <circle cx="204" cy="48" r="10" class="ok-head"/>
-                <line x1="184" y1="56" x2="184" y2="132" class="ok-arm"/>
-              </g>
-              <line x1="226" y1="42" x2="226" y2="106" class="ok-arrow"/>
-              <polyline points="219,98 226,108 233,98" class="ok-arrow"/>
-            </svg>
+          <div class="ob-sketch-frame">
+            <img src="/assets/guide_pushup_bottom.jpg" alt="" class="ob-sketch-img" />
+            <span class="ob-scan-line" aria-hidden="true"></span>
+            <i class="ob-brk tl" aria-hidden="true"></i>
+            <i class="ob-brk tr" aria-hidden="true"></i>
+            <i class="ob-brk bl" aria-hidden="true"></i>
+            <i class="ob-brk br" aria-hidden="true"></i>
           </div>`,
         headline: 'REAL REPS ONLY.',
       },
@@ -178,7 +174,7 @@ export class OnboardingFlow {
         let v = 1;
         const t0 = performance.now();
         const anim = (now) => {
-          const p = Math.min(1, (now - t0) / 1400);
+          const p = Math.min(1, (now - t0) / 1100);
           const eased = 1 - Math.pow(1 - p, 3);
           v = Math.round(1 + eased * 364);
           if (odo) odo.textContent = String(v);
