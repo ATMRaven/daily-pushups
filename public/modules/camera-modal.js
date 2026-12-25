@@ -257,12 +257,18 @@ export class CameraModal {
         osc.start(t);
         osc.stop(t + 0.22);
       }
-      if (kind === 'rep' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(String(num));
-        u.rate = 1.25;
-        u.pitch = 1.0;
-        window.speechSynthesis.speak(u);
+      if (kind === 'rep') {
+        const spoken = num >= this.targetReps ? `${num}! Done!` : String(num);
+        const nb = window.Capacitor?.isNativePlatform?.() ? window.Capacitor?.Plugins?.NudgeBridge : null;
+        if (nb?.speak) {
+          nb.speak({ text: spoken }).catch(() => {});
+        } else if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(spoken);
+          u.rate = 1.2;
+          u.pitch = 1.0;
+          window.speechSynthesis.speak(u);
+        }
       }
     } catch {}
   }
@@ -526,6 +532,16 @@ export class CameraModal {
       this.close();
       return true;
     }, 20);
+    // Warm up native Android TextToSpeech + AudioContext immediately on open gesture
+    try {
+      if (!this.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.audioCtx = new AC();
+      }
+      if (this.audioCtx?.state === 'suspended') this.audioCtx.resume().catch(() => {});
+      const nb = window.Capacitor?.isNativePlatform?.() ? window.Capacitor?.Plugins?.NudgeBridge : null;
+      if (nb?.warmupTts) nb.warmupTts().catch(() => {});
+    } catch {}
     await this._initCameraAndModel();
   }
 

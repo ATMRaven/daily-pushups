@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -16,6 +17,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.Locale;
 
 @CapacitorPlugin(
     name = "NudgeBridge",
@@ -27,6 +29,80 @@ public class NudgeBridgePlugin extends Plugin {
     static final String PREFS_NAME = "plusone_nudge_prefs";
     static final String KEY_API_URL = "api_url";
     static final String KEY_TOKEN = "token";
+
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private volatile boolean ttsInitializing = false;
+    private volatile String pendingText = null;
+
+    private synchronized void ensureTts() {
+        if (ttsReady || ttsInitializing) return;
+        ttsInitializing = true;
+        Context appCtx = getContext().getApplicationContext();
+        tts = new TextToSpeech(appCtx, (status) -> {
+            ttsInitializing = false;
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                int langRes = tts.setLanguage(Locale.US);
+                if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.getDefault());
+                }
+                tts.setSpeechRate(1.15f);
+                tts.setPitch(1.0f);
+                ttsReady = true;
+                String queued = pendingText;
+                pendingText = null;
+                if (queued != null && !queued.isEmpty()) {
+                    tts.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "plusone_rep");
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void warmupTts(PluginCall call) {
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(this::ensureTts);
+        } else {
+            ensureTts();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text == null || text.isEmpty()) {
+            call.resolve();
+            return;
+        }
+        Runnable task = () -> {
+            if (!ttsReady || tts == null) {
+                pendingText = text;
+                ensureTts();
+                return;
+            }
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "plusone_rep");
+        };
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(task);
+        } else {
+            task.run();
+        }
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
+            tts = null;
+            ttsReady = false;
+        }
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void ensureCameraPermission(PluginCall call) {

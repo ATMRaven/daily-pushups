@@ -42,6 +42,13 @@
         </receiver>
     </application>
 
+    <!-- Package visibility for Android 11+ native TextToSpeech binding -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- Features -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
