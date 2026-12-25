@@ -522,7 +522,10 @@ export class CameraModal {
     this.el.root.classList.remove('is-hidden');
     document.body.classList.add('modal-open');
 
-    this.unregisterBack = backNavigation.register(() => this.close());
+    this.unregisterBack = backNavigation.registerHandler(() => {
+      this.close();
+      return true;
+    }, 20);
     await this._initCameraAndModel();
   }
 

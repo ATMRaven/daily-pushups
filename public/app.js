@@ -164,7 +164,10 @@ function openSheet(html) {
   el.sheetOverlay.classList.remove('is-hidden');
   document.body.classList.add('modal-open');
   if (unregisterSheetBack) unregisterSheetBack();
-  unregisterSheetBack = backNavigation.register(closeSheet);
+  unregisterSheetBack = backNavigation.registerHandler(() => {
+    closeSheet();
+    return true;
+  }, 10);
 }
 
 function closeSheet() {
