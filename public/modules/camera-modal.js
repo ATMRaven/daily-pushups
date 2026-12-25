@@ -79,7 +79,7 @@ export class CameraModal {
     root.setAttribute('aria-label', 'Push-up camera counter');
     root.innerHTML = `
       <div class="cam-stage">
-        <video id="cmVideo" playsinline muted class="is-mirrored"></video>
+        <video id="cmVideo" playsinline autoplay muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" class="is-mirrored"></video>
         <canvas id="cmOverlay" class="is-mirrored"></canvas>
         <div class="cam-flash" id="cmFlash" aria-hidden="true"></div>
 
@@ -116,6 +116,15 @@ export class CameraModal {
           <div id="cmLoadingText">Loading pose model…</div>
         </div>
 
+        <div class="cam-error is-hidden" id="cmError">
+          <strong id="cmErrTitle">Camera blocked</strong>
+          <p id="cmErrText">Allow camera access to count push-ups.</p>
+          <div class="cam-err-btns">
+            <button type="button" class="cam-err-btn primary" id="cmRetryBtn">Allow &amp; Retry</button>
+            <button type="button" class="cam-err-btn is-hidden" id="cmSettingsBtn">App Settings</button>
+          </div>
+        </div>
+
         <div class="cam-bottom">
           <div class="cam-hint" id="cmHint">Side or 45° angle works best · strict form ON</div>
           <div class="cam-progress-track">
@@ -142,6 +151,11 @@ export class CameraModal {
       alert: root.querySelector('#cmAlert'),
       loading: root.querySelector('#cmLoading'),
       loadingText: root.querySelector('#cmLoadingText'),
+      errorBox: root.querySelector('#cmError'),
+      errTitle: root.querySelector('#cmErrTitle'),
+      errText: root.querySelector('#cmErrText'),
+      retryBtn: root.querySelector('#cmRetryBtn'),
+      settingsBtn: root.querySelector('#cmSettingsBtn'),
       hint: root.querySelector('#cmHint'),
       progress: root.querySelector('#cmProgress'),
       finishBtn: root.querySelector('#cmFinishBtn'),
@@ -150,6 +164,11 @@ export class CameraModal {
     this.ctx = this.el.overlay.getContext('2d');
 
     this.el.closeBtn.addEventListener('click', () => this.close());
+    this.el.retryBtn.addEventListener('click', () => this._initCameraAndModel());
+    this.el.settingsBtn.addEventListener('click', () => {
+      const nb = window.Capacitor?.Plugins?.NudgeBridge;
+      if (nb?.openAppSettings) nb.openAppSettings().catch(() => {});
+    });
     this.el.finishBtn.addEventListener('click', () => {
       this.close();
       if (this.onTargetReached) this.onTargetReached();
@@ -336,18 +355,73 @@ export class CameraModal {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: this.facingMode },
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-      },
-      audio: false,
-    });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera API unavailable in this browser');
+    }
+    const attempts = [
+      { video: { facingMode: { ideal: this.facingMode }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+      { video: { facingMode: this.facingMode }, audio: false },
+      { video: true, audio: false },
+    ];
+    let stream = null;
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') break;
+      }
+    }
+    if (!stream) throw lastErr || new Error('Could not open camera');
     this.mediaStream = stream;
     this.el.video.srcObject = stream;
     await this.el.video.play();
     this.lastVideoTime = -1;
+  }
+
+  _showError(title, text, showSettings = false) {
+    this.el.errTitle.textContent = title;
+    this.el.errText.textContent = text;
+    this.el.settingsBtn.classList.toggle('is-hidden', !showSettings);
+    this.el.errorBox.classList.remove('is-hidden');
+  }
+
+  async _initCameraAndModel() {
+    this.el.errorBox.classList.add('is-hidden');
+    const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+    const nb = isNative ? window.Capacitor?.Plugins?.NudgeBridge : null;
+    try {
+      if (nb?.ensureCameraPermission) {
+        const perm = await nb.ensureCameraPermission();
+        if (!perm?.granted) {
+          this._showError(
+            'Camera permission required',
+            'Tap Allow & Retry, or enable Camera in App Settings if permanently denied.',
+            true
+          );
+          return;
+        }
+      }
+      await this._attachMotion();
+      await this._startStream();
+      await this._ensureModel(this.selectedModel);
+      if ('wakeLock' in navigator) {
+        this.wakeLock = await navigator.wakeLock.request('screen').catch(() => null);
+      }
+      this.running = true;
+      this._tick();
+    } catch (err) {
+      const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+      this._showError(
+        denied ? 'Camera permission denied' : 'Camera unavailable',
+        denied
+          ? 'Allow camera access to count push-ups.'
+          : `${err?.name || 'Error'}: ${err?.message || err}`,
+        isNative && denied
+      );
+    }
   }
 
   _drawSkeleton(landmarks, res) {
@@ -449,19 +523,7 @@ export class CameraModal {
     document.body.classList.add('modal-open');
 
     this.unregisterBack = backNavigation.register(() => this.close());
-
-    try {
-      await this._attachMotion();
-      await this._startStream();
-      await this._ensureModel(this.selectedModel);
-      if ('wakeLock' in navigator) {
-        this.wakeLock = await navigator.wakeLock.request('screen').catch(() => null);
-      }
-      this.running = true;
-      this._tick();
-    } catch (err) {
-      this._toast(err?.name === 'NotAllowedError' ? 'Camera permission denied' : `Camera error: ${err?.message || err}`);
-    }
+    await this._initCameraAndModel();
   }
 
   close() {

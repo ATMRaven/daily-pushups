@@ -1477,6 +1477,13 @@ body.modal-open { overflow: hidden; }
 .cam-count-of { font-family: var(--font-display); font-size: 24px; color: rgba(255, 255, 255, 0.65); }
 .cam-alert { background: rgba(239, 35, 60, 0.2); border: 1px solid var(--accent-bright); color: #FF7885; font-size: 11px; font-weight: 800; letter-spacing: 0.1em; padding: 6px 11px; border-radius: 8px; }
 .cam-loading { position: absolute; inset: 0; background: rgba(11, 11, 12, 0.85); z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 13px; font-weight: 600; color: var(--ink-secondary); }
+.cam-error { position: absolute; inset: 0; background: rgba(11, 11, 12, 0.94); z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 28px; }
+.cam-error strong { font-family: var(--font-display); font-size: 1.9rem; font-weight: 800; letter-spacing: 0.02em; }
+.cam-error p { margin: 0 0 8px; max-width: 280px; font-size: 13px; color: var(--ink-secondary); line-height: 1.45; }
+.cam-err-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.cam-err-btn { height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-muted); color: #FFFFFF; font-size: 13px; font-weight: 700; cursor: pointer; }
+.cam-err-btn.primary { background: var(--accent); border-color: var(--accent-bright); }
+#cmVideo { background: #000000; }
 .cm-spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.15); border-top-color: var(--accent-bright); animation: cmSpin 0.7s linear infinite; }
 @keyframes cmSpin { to { transform: rotate(360deg); } }
 .cam-bottom { position: absolute; left: 16px; right: 16px; bottom: max(22px, var(--sab)); z-index: 5; display: flex; flex-direction: column; gap: 10px; }
