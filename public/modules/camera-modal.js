@@ -28,6 +28,8 @@ const POSE_EDGES = [
   [23, 25], [25, 27], [24, 26], [26, 28],
 ];
 
+const HIDE_GUIDE_KEY = 'plusone_hide_cam_guide_v1';
+
 export class CameraModal {
   constructor({ onRep, onTargetReached, isMuted }) {
     this.onRep = onRep;
@@ -125,6 +127,33 @@ export class CameraModal {
           </div>
         </div>
 
+        <div class="cam-guide is-hidden" id="cmGuide" role="dialog" aria-label="Camera setup guide">
+          <div class="cg-inner">
+            <div class="cg-head">
+              <h2>HOW IT WORKS</h2>
+              <button type="button" class="cam-icon-btn cg-close" id="cgCloseBtn" aria-label="Close">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+            <div class="cg-panels">
+              <figure class="cg-panel">
+                <img src="/assets/guide_setup_top.jpg" alt="Prop phone low on the floor facing the mat" />
+                <figcaption><span>01</span> Prop phone low</figcaption>
+              </figure>
+              <figure class="cg-panel">
+                <img src="/assets/guide_pushup_bottom.jpg" alt="Do push-ups facing the propped phone with full body visible" />
+                <figcaption><span>02</span> Face camera · full body</figcaption>
+              </figure>
+            </div>
+            <div class="cg-actions">
+              <button type="button" class="cg-btn-primary" id="cgStartBtn">GOT IT</button>
+              <button type="button" class="cg-btn-ghost" id="cgNeverBtn">Don’t show again</button>
+            </div>
+          </div>
+        </div>
+
         <div class="cam-bottom">
           <div class="cam-hint" id="cmHint">Side or 45° angle works best · strict form ON</div>
           <div class="cam-progress-track">
@@ -156,6 +185,10 @@ export class CameraModal {
       errText: root.querySelector('#cmErrText'),
       retryBtn: root.querySelector('#cmRetryBtn'),
       settingsBtn: root.querySelector('#cmSettingsBtn'),
+      guide: root.querySelector('#cmGuide'),
+      cgCloseBtn: root.querySelector('#cgCloseBtn'),
+      cgStartBtn: root.querySelector('#cgStartBtn'),
+      cgNeverBtn: root.querySelector('#cgNeverBtn'),
       hint: root.querySelector('#cmHint'),
       progress: root.querySelector('#cmProgress'),
       finishBtn: root.querySelector('#cmFinishBtn'),
@@ -164,6 +197,16 @@ export class CameraModal {
     this.ctx = this.el.overlay.getContext('2d');
 
     this.el.closeBtn.addEventListener('click', () => this.close());
+    this.el.cgCloseBtn.addEventListener('click', () => this.close());
+    this.el.cgStartBtn.addEventListener('click', () => {
+      this.el.guide.classList.add('is-hidden');
+      this._bootCameraAfterGuide();
+    });
+    this.el.cgNeverBtn.addEventListener('click', () => {
+      try { localStorage.setItem(HIDE_GUIDE_KEY, '1'); } catch {}
+      this.el.guide.classList.add('is-hidden');
+      this._bootCameraAfterGuide();
+    });
     this.el.retryBtn.addEventListener('click', () => this._initCameraAndModel());
     this.el.settingsBtn.addEventListener('click', () => {
       const nb = window.Capacitor?.Plugins?.NudgeBridge;
@@ -532,6 +575,17 @@ export class CameraModal {
       this.close();
       return true;
     }, 20);
+
+    let hideGuide = false;
+    try { hideGuide = localStorage.getItem(HIDE_GUIDE_KEY) === '1'; } catch {}
+    if (!hideGuide) {
+      this.el.guide.classList.remove('is-hidden');
+      return;
+    }
+    await this._bootCameraAfterGuide();
+  }
+
+  async _bootCameraAfterGuide() {
     // Warm up native Android TextToSpeech + AudioContext immediately on open gesture
     try {
       if (!this.audioCtx) {
@@ -567,6 +621,7 @@ export class CameraModal {
       window.removeEventListener('devicemotion', this._boundMotion);
       this.motionAttached = false;
     }
+    this.el.guide.classList.add('is-hidden');
     this.el.root.classList.add('is-hidden');
     document.body.classList.remove('modal-open');
   }

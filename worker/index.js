@@ -10,6 +10,9 @@ const NUDGE_COOLDOWN_MS = 15 * 60 * 1000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const VALID_AVATARS = new Set([
+  'alpine', 'eclipse', 'wave', 'sunbar', 'owl', 'skull',
+  'katana', 'strata', 'bauhaus', 'comet', 'grip', 'serpent',
+  // Legacy v2.0 IDs retained for existing accounts
   'apex', 'anvil', 'bolt', 'ronin', 'wolf', 'phoenix',
   'titan', 'pulse', 'falcon', 'helm', 'fang', 'crown',
 ]);
@@ -357,7 +360,7 @@ export class PushupsStore extends DurableObject {
     if (!u) return { error: 'Username must be 2–18 chars (letters, numbers, . _ -)', status: 400 };
     const p = normalizePin(pin);
     if (!p) return { error: 'PIN must be exactly 4 digits', status: 400 };
-    const avatar = VALID_AVATARS.has(avatarId) ? avatarId : 'apex';
+    const avatar = VALID_AVATARS.has(avatarId) ? avatarId : 'alpine';
     const tz = typeof timezone === 'string' && timezone.length <= 64 ? timezone : 'Africa/Algiers';
 
     const existing = this.sql.exec('SELECT id FROM users WHERE username_lower = ?', u.lower).toArray();

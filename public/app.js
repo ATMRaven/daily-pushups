@@ -805,7 +805,7 @@ el.soundIconOff.classList.toggle('is-hidden', !muted);
 
 // Init
 buildMatrix();
-el.profileBtn.innerHTML = renderAvatarSvg('apex');
+el.profileBtn.innerHTML = renderAvatarSvg('alpine');
 renderAll();
 ensureServiceWorker();
 
